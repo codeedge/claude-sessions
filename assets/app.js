@@ -24,6 +24,7 @@ function fmtBytes(n) {
 
 function fmtNum(n) {
   n = Number(n) || 0;
+  if (n >= 1e9) return (n / 1e9).toFixed(2) + 'B';
   if (n >= 1e6) return (n / 1e6).toFixed(1) + 'M';
   if (n >= 1e3) return (n / 1e3).toFixed(1) + 'k';
   return String(n);
@@ -1011,7 +1012,11 @@ function rowHTML(it, nested = false, hideForked = false) {
   bits.push(`${it.userMsgs + it.asstMsgs} 条`);
   // 两个 MB 容易混：tok 是这轮对话累计处理过多少 token（每次请求都要重发上下文，所以会重复累加），
   // 另一个是会话文件在磁盘上占多少
-  bits.push(`<span title="累计 token：每轮请求的输入 + 输出相加（上下文每轮重发，所以远大于上下文占用）">累计 ${fmtNum(it.in + it.out)} tok</span>`);
+  // 输入侧要算上"缓存命中的上下文"——每轮请求都会把历史重新喂一遍，
+  // 只是命中缓存的部分单独计数，不算进 input_tokens，漏掉就会严重低估
+  const tokIn = it.in + (it.cacheRead || 0) + (it.cacheCreate || 0);
+  const tokAll = tokIn + it.out;
+  bits.push(`<span title="累计 token：输入 ${fmtNum(tokIn)}（其中缓存命中 ${fmtNum(it.cacheRead || 0)}）+ 输出 ${fmtNum(it.out)}；每轮都要重发上下文，所以会重复累加">累计 ${fmtNum(tokAll)} tok</span>`);
   bits.push(`<span title="会话文件大小（~/.claude/projects 下的 .jsonl）">文件 ${fmtBytes(it.size)}</span>`);
   if (it.toolCalls) bits.push(`${it.toolCalls} 工具`);
   if (it.contextTokens && it.contextLimit) {

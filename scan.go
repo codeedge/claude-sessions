@@ -413,7 +413,9 @@ func (a *metaAcc) consumeRecord(line []byte) {
 		if a.info.CWD == "" && rec.CWD != "" {
 			a.info.CWD = rec.CWD
 		}
-		if a.info.Branch == "" && rec.GitBranch != "" {
+		// 分支取"最近一条记录里的值"：会话中途切分支（git checkout）之后，
+		// 第一条记录上的分支早就过时了，之前一直显示旧分支就是这个原因
+		if rec.GitBranch != "" {
 			a.info.Branch = rec.GitBranch
 		}
 		if a.info.Version == "" && rec.Version != "" {

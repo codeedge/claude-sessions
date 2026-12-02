@@ -98,6 +98,11 @@ func (s *Server) handleRevision(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 404, "会话文件不存在")
 		return
 	}
+	// 文件有新增就顺手让索引增量重扫：这样当前分支、cwd、统计数字都会跟着更新，
+	// 而不是只在打开列表时才刷新
+	if fi.Size() != info.Size || fi.ModTime().UnixNano() != info.modTime {
+		go s.ix.MaybeRescan(0)
+	}
 	writeJSON(w, 200, map[string]any{
 		"size":  fi.Size(),
 		"mtime": fi.ModTime().UnixNano(),

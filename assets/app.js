@@ -30,6 +30,32 @@ function fmtNum(n) {
   return String(n);
 }
 
+// 中文数量级：千 / 万 / 亿，数字部分按大小自动保留 0~2 位小数
+function cnUnit(v) {
+  const trim = (s) => s.replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
+  const unit = (x, name) => {
+    const d = x >= 100 ? 0 : x >= 10 ? 1 : 2;
+    return trim(x.toFixed(d)) + ' ' + name;
+  };
+  if (v >= 1e8) return unit(v / 1e8, '亿');
+  if (v >= 1e4) return unit(v / 1e4, '万');
+  return '';
+}
+
+function fmtCn(n) {
+  const v = Number(n) || 0;
+  const big = cnUnit(v);
+  if (big) return big;
+  if (v >= 1e3) return String(Math.round(v / 1e3 * 10) / 10) + ' 千';
+  return String(Math.round(v));
+}
+
+// 计数（条数/工具数）不上"千"：8078 读成"8.1 千"很别扭，直接原样或上万
+function fmtCnt(n) {
+  const v = Number(n) || 0;
+  return cnUnit(v) || String(Math.round(v));
+}
+
 // 精确到秒：同年省略年份，跨年才带
 function shortDateTime(iso) {
   if (!iso) return '';
@@ -715,7 +741,7 @@ async function showHoverCard(row) {
 function hoverCardHTML(item, data) {
   const meta = [
     `${item.userMsgs + item.asstMsgs} 条消息`,
-    `${fmtNum(item.in + item.out)} tok`,
+    `${fmtCn(item.in + item.out + (item.cacheRead || 0))} tok`,
     fmtBytes(item.size),
     rel(item.updatedAt),
   ].join(' · ');
@@ -1009,16 +1035,16 @@ function rowHTML(it, nested = false, hideForked = false) {
   const bits = [];
   bits.push(`<span class="sid" data-copy-id="${esc(it.id)}" title="点击复制会话 ID">${esc(it.id)}</span>`);
   bits.push(`<span title="最后活动 ${esc(abs(it.updatedAt))}">活跃 ${esc(rel(it.updatedAt))}</span>`);
-  bits.push(`${it.userMsgs + it.asstMsgs} 条`);
+  bits.push(`${fmtCnt(it.userMsgs + it.asstMsgs)} 条`);
   // 两个 MB 容易混：tok 是这轮对话累计处理过多少 token（每次请求都要重发上下文，所以会重复累加），
   // 另一个是会话文件在磁盘上占多少
   // 输入侧要算上"缓存命中的上下文"——每轮请求都会把历史重新喂一遍，
   // 只是命中缓存的部分单独计数，不算进 input_tokens，漏掉就会严重低估
   const tokIn = it.in + (it.cacheRead || 0) + (it.cacheCreate || 0);
   const tokAll = tokIn + it.out;
-  bits.push(`<span title="累计 token：输入 ${fmtNum(tokIn)}（其中缓存命中 ${fmtNum(it.cacheRead || 0)}）+ 输出 ${fmtNum(it.out)}；每轮都要重发上下文，所以会重复累加">累计 ${fmtNum(tokAll)} tok</span>`);
+  bits.push(`<span title="累计 token：输入 ${fmtCn(tokIn)}（其中缓存命中 ${fmtCn(it.cacheRead || 0)}）+ 输出 ${fmtCn(it.out)}；每轮都要重发上下文，所以会重复累加">累计 ${fmtCn(tokAll)} tok</span>`);
   bits.push(`<span title="会话文件大小（~/.claude/projects 下的 .jsonl）">文件 ${fmtBytes(it.size)}</span>`);
-  if (it.toolCalls) bits.push(`${it.toolCalls} 工具`);
+  if (it.toolCalls) bits.push(`${fmtCnt(it.toolCalls)} 工具`);
   if (it.contextTokens && it.contextLimit) {
     const pct = Math.round((it.contextTokens / it.contextLimit) * 100);
     const cls = pct >= 90 ? ' high' : pct >= 70 ? ' warn' : '';
@@ -1441,7 +1467,7 @@ function renderDetail() {
     ['轮次', String(S.totalTurns)],
     ['消息', `${d.userMsgs} 用户 / ${d.asstMsgs} 助手`],
     ['工具调用', String(d.toolCalls)],
-    ['Token', `入 ${fmtNum(d.in)} · 出 ${fmtNum(d.out)} · 缓存 ${fmtNum(d.cacheRead)}`],
+    ['Token', `入 ${fmtCn(d.in)} · 出 ${fmtCn(d.out)} · 缓存 ${fmtCn(d.cacheRead)}`],
     ['文件', fmtBytes(d.size)],
     ['版本', d.version || '—'],
   ];
@@ -3211,7 +3237,7 @@ function renderChatStatus() {
   if (limit && used) {
     const pct = Math.min(100, Math.round((used / limit) * 100));
     const cls = pct >= 90 ? ' high' : pct >= 70 ? ' warn' : '';
-    info.push(`<span class="cs-ctx${cls}" title="上下文占用 ${fmtNum(used)} / ${fmtNum(limit)} tokens">上下文 ${pct}%</span>`);
+    info.push(`<span class="cs-ctx${cls}" title="上下文占用 ${fmtCn(used)} / ${fmtCn(limit)} tokens">上下文 ${pct}%</span>`);
   }
 
   const age = sessionAge();
@@ -3224,7 +3250,7 @@ function renderChatStatus() {
 
   // 模型/强度/权限就在下面的下拉里，这里不再重复；只补本轮用量
   if (CHAT.turn && CHAT.turn.out) {
-    info.push(`<span class="cs-turn">本轮 <b>${fmtNum(CHAT.turn.in)}</b> in / <b>${fmtNum(CHAT.turn.out)}</b> out</span>`);
+    info.push(`<span class="cs-turn">本轮 <b>${fmtCn(CHAT.turn.in)}</b> in / <b>${fmtCn(CHAT.turn.out)}</b> out</span>`);
   }
   if (CHAT.turn && CHAT.turn.sec) info.push(`${CHAT.turn.sec.toFixed(1)}s`);
   if (CHAT.turn && CHAT.turn.cost) info.push(`$${CHAT.turn.cost.toFixed(4)}`);

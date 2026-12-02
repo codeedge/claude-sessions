@@ -1534,15 +1534,27 @@ function startLiveWatch(id) {
         S.liveRev = key;
       } else if (key !== S.liveRev) {
         S.liveRev = key;
+        if (!S.turns.length) {
+          // 新会话/新分支：文件里已经有东西了，但还一轮都没解析出来。
+          // refreshTail 对空列表是空转的，得等它落盘后整页载入一次
+          stopLiveWatch();
+          await loadFirstTurn(id);
+          if (S.detailId === id && !S.turns.length && !S.liveTimer) {
+            S.liveTimer = setTimeout(tick, LIVE_INTERVAL);
+          }
+          return;
+        }
         const t0 = performance.now();
         await refreshTail();
         const cost = performance.now() - t0;
-        S.liveSlow = cost > 400 ? Math.min(S.liveSlow + 1, 3) : 0;
+        // 大会话刷尾部要重新解析整个文件（几百 MB 时 2 秒左右），
+        // 这时最多把节奏放慢到 2 倍，不要拖到十几秒，否则看着就不动了
+        S.liveSlow = cost > 1200 ? 1 : 0;
       }
     } catch {
       /* 轮询失败不打扰用户 */
     }
-    S.liveTimer = setTimeout(tick, LIVE_INTERVAL * (1 + S.liveSlow * 2));
+    S.liveTimer = setTimeout(tick, LIVE_INTERVAL * (1 + S.liveSlow));
   };
   S.liveTimer = setTimeout(tick, LIVE_INTERVAL);
 }
@@ -1550,7 +1562,12 @@ function startLiveWatch(id) {
 // 只重取「最后一轮 + 之后新增的」，避免整页重渲染导致滚动跳动
 async function refreshTail() {
   if (!S.detailId || !S.turns.length) return;
-  const from = Math.max(0, S.turns.length - 1);
+  // 用最后一条已加载轮次的「轮次号」定位，不能用数组长度：
+  // 大会话只载入了首尾各几轮，长度是 10，而最后一条的轮次号是 823，
+  // 用长度会取回中间那一大段，新内容永远进不来。
+  // 服务端的 from 是 0 基偏移（轮次号 1 基），所以要减 1。
+  const lastIdx = S.turns[S.turns.length - 1].index;
+  const from = Math.max(0, lastIdx - 1);
   const qs = new URLSearchParams({ from: String(from), count: String(Math.max(S.pageSize || 50, 50)) });
   if (S.agent) qs.set('agent', S.agent);
   const d = await api(`/api/sessions/${encodeURIComponent(S.detailId)}?` + qs.toString());
@@ -1560,14 +1577,21 @@ async function refreshTail() {
   const main = $('#main');
   const atBottom = main.scrollHeight - main.clientHeight - main.scrollTop < 80;
   const keep = main.scrollTop;
-  const lastIdx = S.turns[S.turns.length - 1].index;
   const replaced = new Map(fresh.map((t) => [t.index, t]));
 
   if (replaced.has(lastIdx)) {
     const oldEl = document.getElementById('t-' + lastIdx);
     const idx = S.turns.findIndex((t) => t.index === lastIdx);
     S.turns[idx] = replaced.get(lastIdx);
-    if (oldEl) oldEl.outerHTML = turnHTML(replaced.get(lastIdx));
+    if (oldEl) {
+      // 整轮重渲染会把手动展开的工具/思考块收回去，先记下再还原
+      const opened = [...oldEl.querySelectorAll('details')].map((x) => x.open);
+      oldEl.outerHTML = turnHTML(replaced.get(lastIdx));
+      const el = document.getElementById('t-' + lastIdx);
+      if (el) {
+        [...el.querySelectorAll('details')].forEach((x, i) => { if (opened[i]) x.open = true; });
+      }
+    }
     replaced.delete(lastIdx);
   }
 

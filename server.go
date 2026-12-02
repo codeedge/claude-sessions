@@ -99,9 +99,10 @@ func (s *Server) handleRevision(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// 文件有新增就顺手让索引增量重扫：这样当前分支、cwd、统计数字都会跟着更新，
-	// 而不是只在打开列表时才刷新
+	// 而不是只在打开列表时才刷新。这里同步做（131 个文件约 2ms），
+	// 否则紧接着的详情请求还会拿着旧的 size/modTime 命中解析缓存，白等一轮轮询。
 	if fi.Size() != info.Size || fi.ModTime().UnixNano() != info.modTime {
-		go s.ix.MaybeRescan(0)
+		s.ix.MaybeRescan(0)
 	}
 	writeJSON(w, 200, map[string]any{
 		"size":  fi.Size(),
@@ -364,6 +365,13 @@ func (s *Server) handleDetail(w http.ResponseWriter, r *http.Request) {
 	count, _ := strconv.Atoi(r.URL.Query().Get("count"))
 	if count <= 0 {
 		count = 25
+	}
+	// 别的进程（终端里的 claude）可能刚写过这个会话文件。先核一下大小/时间，
+	// 变了就增量重扫再解析，否则解析缓存会按旧的 modTime 命中，页面看着像不更新。
+	if info, ok := s.ix.Get(id); ok && agent == "" {
+		if fi, err := os.Stat(info.Path); err == nil && (fi.Size() != info.Size || fi.ModTime().UnixNano() != info.modTime) {
+			s.ix.MaybeRescan(0)
+		}
 	}
 	d, err := s.ix.Detail(id, agent, from, count)
 	if err != nil {

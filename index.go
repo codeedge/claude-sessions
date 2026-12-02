@@ -909,13 +909,16 @@ func (ix *Index) Detail(sessionID, agentID string, from, count int) (*SessionDet
 
 func (ix *Index) turnsCached(key, path string, mod, fileSize int64) ([]Turn, error) {
 	ix.detailMu.Lock()
-	defer ix.detailMu.Unlock()
-
 	ix.detailTick++
 	if c, ok := ix.detail[key]; ok && c.mod == mod {
 		c.at = ix.detailTick
-		return c.turns, nil
+		turns := c.turns
+		ix.detailMu.Unlock()
+		return turns, nil
 	}
+	ix.detailMu.Unlock()
+
+	// 解析不持锁：几百 MB 的会话要几秒，否则在别处点开另一个会话也会一起卡住
 	turns, err := parseTurns(path)
 	if err != nil {
 		return nil, err
@@ -926,6 +929,8 @@ func (ix *Index) turnsCached(key, path string, mod, fileSize int64) ([]Turn, err
 		return turns, nil
 	}
 
+	ix.detailMu.Lock()
+	defer ix.detailMu.Unlock()
 	size := estimateTurns(turns)
 	if size <= detailCacheMaxEntry {
 		for {

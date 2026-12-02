@@ -1009,8 +1009,10 @@ function rowHTML(it, nested = false, hideForked = false) {
   bits.push(`<span class="sid" data-copy-id="${esc(it.id)}" title="点击复制会话 ID">${esc(it.id)}</span>`);
   bits.push(`<span title="最后活动 ${esc(abs(it.updatedAt))}">活跃 ${esc(rel(it.updatedAt))}</span>`);
   bits.push(`${it.userMsgs + it.asstMsgs} 条`);
-  bits.push(`${fmtNum(it.in + it.out)} tok`);
-  bits.push(fmtBytes(it.size));
+  // 两个 MB 容易混：tok 是这轮对话累计处理过多少 token（每次请求都要重发上下文，所以会重复累加），
+  // 另一个是会话文件在磁盘上占多少
+  bits.push(`<span title="累计 token：每轮请求的输入 + 输出相加（上下文每轮重发，所以远大于上下文占用）">累计 ${fmtNum(it.in + it.out)} tok</span>`);
+  bits.push(`<span title="会话文件大小（~/.claude/projects 下的 .jsonl）">文件 ${fmtBytes(it.size)}</span>`);
   if (it.toolCalls) bits.push(`${it.toolCalls} 工具`);
   if (it.contextTokens && it.contextLimit) {
     const pct = Math.round((it.contextTokens / it.contextLimit) * 100);

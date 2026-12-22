@@ -569,6 +569,21 @@ func (ix *Index) isRunning(id string) bool {
 	return ix.running[id]
 }
 
+// LiveIDs returns a copy of the set of sessions that currently have a live
+// process. "最近会话" uses it to keep a one-hour record of what was running.
+func (ix *Index) LiveIDs() map[string]bool {
+	ix.refreshRunning()
+	ix.runningMu.Lock()
+	defer ix.runningMu.Unlock()
+	out := make(map[string]bool, len(ix.running))
+	for id, live := range ix.running {
+		if live {
+			out[id] = true
+		}
+	}
+	return out
+}
+
 // SortKey enumerates the list orderings the UI offers.
 type SortKey string
 

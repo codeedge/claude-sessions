@@ -228,6 +228,15 @@ claude-sessions scan                 # 只扫描并打印统计
 - 子代理（Task 工具派生的 `subagents/*.jsonl`）可切换查看
 - 深链：`/#/session/<id>?turn=12`，可直接定位到某一轮
 
+**最近会话**
+- 顶栏「回收站」左边的「最近会话」：列出**最近 1 小时跑过**的会话，每条显示名字、分支/目录、多久前，以及一个「复制 resume」
+- 主要是给 WSL 被 OOM 杀掉或者直接重启准备的：终端里的 `claude` 全没了，又不想一个个回忆是哪个会话，点开这里复制命令就能接上
+- 记录同时写在 `~/.claude-sessions/recent.json`——服务自己也会跟着 WSL 一起重启，只放内存的话正好在最需要的时候没了
+- 网页聊天起的轮次由进程起/停事件**精确记录**（这类进程只活几秒，光靠采样会漏）；终端里的会话靠 5 秒采样 pid 文件
+- 进程还在的标绿点「运行中」；进程已经没了但没超过 1 小时的也留着，标成灰点，照样能复制 resume
+- 刷新节奏：列表默认**一小时**整体重取一次；有新会话开/关（或条目过期）时服务端版本号会变，前端 5 秒轮询一次版本号，变了就立刻重取，不用手动刷新
+- 点标题直接在网页里打开该会话
+
 **回收站**
 - 每行可勾选，支持全选/半选状态，批量「恢复所选」和「彻底删除」
 - 「清空回收站」一键永久删除，确认框会给出总数量和总体积
@@ -265,6 +274,8 @@ claude-sessions scan                 # 只扫描并打印统计
 - 原子写入（临时文件 + rename），断电不会留下半个文件
 - `claude --resume` 之后 sessionId 不变，标记继续有效
 - 会话被彻底删除时，对应标记一并清理
+- 「最近会话」的记录在 `~/.claude-sessions/recent.json`（只存 id / 时间 / 状态，标题实时从索引取），
+  同样原子写入，1 小时自动淘汰
 - 备份/迁移只需拷贝 `~/.claude-sessions/`
 
 ## 索引是怎么更新的
@@ -324,6 +335,8 @@ Claude Code 只是往 `.jsonl` 里追加，所以扫描是**增量**的：
 | POST | `/api/marks` | 设置收藏：`{"ids":[...],"starred":true}` 或 `{"updates":[{"id":"...","starred":true,"note":"x"}]}` |
 | POST | `/api/open` | 在系统终端里打开会话，body `{"id":"..."}`；命令由服务端拼装 |
 | POST | `/api/delete` | 软删除，body `{"ids":["..."]}`；已收藏的会话会被拒绝（响应里的 `blocked` 列表），需先取消收藏 |
+| GET | `/api/recent` | 最近 1 小时运行过的会话（含已断开），带拼好的 resume 命令 |
+| GET | `/api/recent/revision` | 只回版本号；开/关会话或条目过期时自增，前端靠它决定要不要重取 |
 | GET | `/api/trash` | 回收站列表 |
 | POST | `/api/trash/restore` | 恢复，body `{"ids":[...]}` |
 | POST | `/api/trash/purge` | 彻底删除，body `{"ids":[...]}` |
@@ -337,6 +350,7 @@ scan.go      jsonl 流式解析：元信息提取、搜索文本、轮次构建�
 index.go     内存索引：列表、多关键词搜索、软删除/回收站/恢复、子代理发现
 server.go    HTTP 路由、Markdown 导出、静态资源（go:embed）
 proc.go      进程存活检测
+recent.go    「最近会话」记录：跟着进程状态更新、按 1 小时淘汰、落盘到 recent.json
 assets/      前端（index.html / app.js / style.css，无构建步骤）
 ```
 

@@ -67,6 +67,7 @@ type chatManager struct {
 	stateDir string
 	index    *Index
 	base     string // 服务地址，如 http://127.0.0.1:9999
+	onRun    func(id string, running bool)
 }
 
 func newChatManager(ix *Index, stateDir string) *chatManager {
@@ -92,6 +93,29 @@ func (m *chatManager) session(id string) *chatSession {
 		m.sess[id] = s
 	}
 	return s
+}
+
+// onRun 在网页里的一轮开始时/结束时被调用（「最近会话」用它精确记录）
+func (m *chatManager) noteRun(id string, running bool) {
+	if m.onRun != nil {
+		m.onRun(id, running)
+	}
+}
+
+// RunningIDs 返回网页里正在生成回复的会话，供「最近会话」记录用——
+// 这类进程只活几秒到几十秒，光靠扫 pid 文件会漏。
+func (m *chatManager) RunningIDs() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var ids []string
+	for id, s := range m.sess {
+		s.mu.Lock()
+		if s.running {
+			ids = append(ids, id)
+		}
+		s.mu.Unlock()
+	}
+	return ids
 }
 
 // reaper 清理长时间没动静的会话，避免内存堆积
@@ -323,6 +347,7 @@ func (m *chatManager) send(req chatSendRequest) error {
 		return fmt.Errorf("启动 claude 失败: %w", err)
 	}
 
+	m.noteRun(s.id, true)
 	s.publish(meta("started", map[string]any{"dir": cwd, "model": req.Model, "effort": req.Effort, "mode": req.PermissionMode}))
 
 	// 写一条用户消息然后关 stdin：进程跑完这一轮就退出
@@ -385,6 +410,7 @@ func (m *chatManager) send(req chatSendRequest) error {
 		s.running = false
 		s.lastAt = time.Now()
 		s.mu.Unlock()
+		m.noteRun(s.id, false)
 
 		code := 0
 		if err != nil {

@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -28,6 +29,7 @@ type Server struct {
 	chat     *chatManager
 	settings *settingsStore
 	stateDir string
+	recent   *recentTracker
 }
 
 func NewServer(ix *Index, marks *MarkStore, addr, stateDir string) *Server {
@@ -35,8 +37,31 @@ func NewServer(ix *Index, marks *MarkStore, addr, stateDir string) *Server {
 	s.chat = newChatManager(ix, stateDir)
 	s.settings = newSettingsStore(stateDir)
 	s.chat.base = "http://" + addr
+	s.recent = newRecentTracker(filepath.Join(stateDir, "recent.json"))
+	s.chat.onRun = func(id string, running bool) { s.recent.Mark(ix, id, running) }
+	// 先把启动瞬间的状态落一次：WSL 刚重启时，磁盘上那些「重启前还在跑」
+	// 的会话要立刻以「已断开」的形态出现，而不是等到第一个 5 秒周期
+	s.recent.Tick(ix, s.liveIDs())
+	go s.recentLoop()
 	s.routes()
 	return s
+}
+
+// recentLoop 每 5 秒核对一次「哪些会话的进程还活着」，把状态变化写进记录。
+func (s *Server) recentLoop() {
+	for {
+		time.Sleep(5 * time.Second)
+		s.recent.Tick(s.ix, s.liveIDs())
+	}
+}
+
+// liveIDs = pid 文件里还活着 + 网页里正在跑的那一轮。
+func (s *Server) liveIDs() map[string]bool {
+	live := s.ix.LiveIDs()
+	for _, id := range s.chat.RunningIDs() {
+		live[id] = true
+	}
+	return live
 }
 
 func (s *Server) routes() {
@@ -59,6 +84,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/sessions/{id}/image", s.handleImage)
 	s.mux.HandleFunc("GET /api/sessions/{id}/revision", s.handleRevision)
 	s.mux.HandleFunc("POST /api/rescan", s.handleRescan)
+	s.mux.HandleFunc("GET /api/recent", s.handleRecent)
+	s.mux.HandleFunc("GET /api/recent/revision", s.handleRecentRevision)
 	s.mux.HandleFunc("GET /api/marks", s.handleMarks)
 	s.mux.HandleFunc("POST /api/marks", s.handleUpdateMarks)
 	s.mux.HandleFunc("GET /api/tags", s.handleTags)
@@ -108,6 +135,25 @@ func (s *Server) handleRevision(w http.ResponseWriter, r *http.Request) {
 		"size":  fi.Size(),
 		"mtime": fi.ModTime().UnixNano(),
 	})
+}
+
+// handleRecent 列出最近 1 小时运行过的会话（包括已经断开的）。
+// WSL 被 OOM 杀掉或者重启之后，靠这份记录把刚才在跑的会话直接捞回来。
+func (s *Server) handleRecent(w http.ResponseWriter, r *http.Request) {
+	// 刚开的会话可能还没进索引，顺手增量扫一下（131 个文件约 2ms），
+	// 否则新会话要等到有人刷新列表才出现在这里
+	s.ix.MaybeRescan(0)
+	writeJSON(w, 200, map[string]any{
+		"version": s.recent.Version(),
+		"ttl":     int(recentTTL.Seconds()),
+		"entries": s.recent.Snapshot(s.ix),
+	})
+}
+
+// handleRecentRevision 只回版本号：有新会话开/关或过期时才会变。
+// 前端平时一小时才重取一次列表，靠这个便宜接口做到「开关会话立刻刷新」。
+func (s *Server) handleRecentRevision(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, 200, map[string]any{"version": s.recent.Version()})
 }
 
 // handleImage 按需返回会话里内嵌的图片（base64 解码后直接吐二进制）

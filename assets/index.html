@@ -31,6 +31,7 @@
     </select>
     <button id="sort-dir" class="icon-btn" title="切换升序 / 倒序">↓</button>
     <button id="rescan" class="icon-btn" title="重新扫描磁盘">⟳</button>
+    <button id="recent-btn" class="btn ghost" title="最近 1 小时运行过的会话，断了也能复制 resume 接上">最近会话</button>
     <button id="trash-btn" class="btn ghost" title="回收站">回收站</button>
     <button id="theme-btn" class="icon-btn" title="切换主题">◐</button>
   </div>
@@ -313,6 +314,18 @@
       <button class="btn danger" value="ok" id="cf-ok">确定</button>
     </div>
   </form>
+</dialog>
+
+<dialog id="recent-dialog" class="dialog recent-dialog">
+  <div class="recent-head">
+    <h2>最近会话</h2>
+    <span id="recent-sub" class="recent-sub">最近 1 小时运行过的会话</span>
+  </div>
+  <div id="recent-list" class="recent-list"></div>
+  <div class="dialog-actions">
+    <button class="btn ghost" type="button" id="recent-refresh">刷新</button>
+    <button class="btn" type="button" id="recent-close">关闭</button>
+  </div>
 </dialog>
 
 <script src="/app.js"></script>

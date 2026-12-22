@@ -350,6 +350,9 @@ const S = {
 // 旁注（/btw）：答案只显示在这里，不写进会话，刷新就没了
 const BTW = [];
 
+// 最近运行过的会话：默认一小时重取一次列表，开关会话时靠版本号立刻刷新
+const RECENT = { version: -1, pollTimer: null, hourTimer: null, resume: {} };
+
 // 待发送的附件（粘贴的截图、拖进来的文件）
 const ATTACH = [];
 const ATTACH_MAX_TOTAL = 20 << 20; // 20MB
@@ -414,7 +417,7 @@ function init() {
   initPermissionDialog();
   initNewSession();
   initSettings();
-  for (const id of ['#new-dialog', '#perm-dialog', '#fav-dialog', '#rename-dialog', '#confirm-dialog', '#settings-dialog']) {
+  for (const id of ['#new-dialog', '#perm-dialog', '#fav-dialog', '#rename-dialog', '#confirm-dialog', '#settings-dialog', '#recent-dialog']) {
     enableBackdropClose($(id));
   }
   loadSettings();
@@ -432,6 +435,11 @@ function init() {
   });
   $('#sort-dir').addEventListener('click', toggleSortDir);
   $('#rescan').addEventListener('click', rescan);
+  $('#recent-btn').addEventListener('click', openRecent);
+  $('#recent-close').addEventListener('click', () => $('#recent-dialog').close());
+  $('#recent-refresh').addEventListener('click', loadRecent);
+  $('#recent-list').addEventListener('click', onRecentClick);
+  $('#recent-dialog').addEventListener('close', stopRecentWatch);
   $('#trash-btn').addEventListener('click', openTrash);
   $('#trash-back').addEventListener('click', () => { setView('list'); loadSessions(); });
   $('#theme-btn').addEventListener('click', toggleTheme);
@@ -2482,6 +2490,108 @@ function openNoteDialog(id) {
       toast('保存失败: ' + err.message, true);
     }
   }, { once: true });
+}
+
+/* -------------------------------------------------- 最近运行过的会话 */
+// WSL 因为内存被系统杀掉、或者直接重启之后，终端里的 claude 全没了，
+// 这里列最近 1 小时跑过的会话，每条一个「复制 resume」。
+// 列表默认一小时重取一次；有新会话开/关时，服务端版本号会变，轮询到就立刻重取。
+async function openRecent() {
+  const dlg = $('#recent-dialog');
+  $('#recent-list').innerHTML = '<div class="recent-empty">正在读取…</div>';
+  if (!dlg.open) dlg.showModal();
+  await loadRecent();
+  startRecentWatch();
+}
+
+function startRecentWatch() {
+  stopRecentWatch();
+  RECENT.pollTimer = setInterval(async () => {
+    try {
+      const r = await api('/api/recent/revision');
+      if (r.version !== RECENT.version) await loadRecent();
+    } catch { /* 服务重启中，忽略 */ }
+  }, 5000);
+  // 正常一小时整体重取一次；过期条目也会让版本号变，所以这里只是兜底
+  RECENT.hourTimer = setInterval(loadRecent, 3600 * 1000);
+}
+
+function stopRecentWatch() {
+  if (RECENT.pollTimer) { clearInterval(RECENT.pollTimer); RECENT.pollTimer = null; }
+  if (RECENT.hourTimer) { clearInterval(RECENT.hourTimer); RECENT.hourTimer = null; }
+}
+
+async function loadRecent() {
+  let d;
+  try {
+    d = await api('/api/recent');
+  } catch (err) {
+    $('#recent-list').innerHTML = `<div class="recent-empty">读取失败：${esc(err.message)}</div>`;
+    return;
+  }
+  RECENT.version = d.version;
+  renderRecent(d.entries || []);
+}
+
+function renderRecent(items) {
+  const list = $('#recent-list');
+  const sub = $('#recent-sub');
+  const running = items.filter((x) => x.running).length;
+  if (!items.length) {
+    sub.textContent = '最近 1 小时没有运行过的会话';
+    list.innerHTML = `<div class="recent-empty">最近 1 小时没有会话在跑。<br>
+      在终端里开会话后它会出现在这里；断线了也能复制 resume 接上。</div>`;
+    return;
+  }
+  sub.textContent = running
+    ? `${running} 个正在运行 · 共 ${items.length} 个（保留 1 小时）`
+    : `${items.length} 个已断开的会话（保留 1 小时）`;
+  list.innerHTML = items.map((it) => {
+    const meta = [
+      it.running ? '' : '<span class="recent-off">已断开</span>',
+      it.branch ? esc(it.branch) : '',
+      it.cwd ? `<span class="recent-cwd" title="${esc(it.cwd)}">${esc(shortenPath(it.cwd))}</span>` : '',
+      rel(it.lastSeen),
+    ].filter(Boolean).join(' · ');
+    return `<div class="recent-row${it.running ? ' is-running' : ''}">
+      <span class="recent-dot" title="${it.running ? '进程还在跑' : '进程已经没了'}"></span>
+      <button class="recent-title" type="button" data-recent-open="${esc(it.id)}" title="在网页里打开这个会话">${esc(truncate(it.title, 60))}</button>
+      <span class="recent-meta">${meta}</span>
+      <button class="btn ghost recent-copy" type="button" data-recent-copy="${esc(it.id)}" title="${esc(it.resume)}">复制 resume</button>
+    </div>`;
+  }).join('');
+  for (const it of items) RECENT.resume[it.id] = it.resume;
+}
+
+function shortenPath(p) {
+  const parts = String(p).split('/').filter(Boolean);
+  if (parts.length <= 3) return p;
+  return '…/' + parts.slice(-2).join('/');
+}
+
+async function copyRecentResume(id) {
+  const cmd = RECENT.resume[id];
+  if (!cmd) return;
+  try {
+    await navigator.clipboard.writeText(cmd);
+    toast('已复制: ' + cmd);
+  } catch {
+    toast('复制失败，命令: ' + cmd, true);
+  }
+}
+
+function onRecentClick(e) {
+  const copy = e.target.closest('[data-recent-copy]');
+  if (copy) {
+    copyRecentResume(copy.dataset.recentCopy);
+    return;
+  }
+  const open = e.target.closest('[data-recent-open]');
+  if (open) {
+    $('#recent-dialog').close();
+    stopRecentWatch();
+    openDetail(open.dataset.recentOpen);
+  }
 }
 
 /* ----------------------------------------------------------------- trash */

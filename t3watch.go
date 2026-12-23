@@ -32,7 +32,7 @@ import (
 //	orchestration_v2_projection_provider_threads.payload_json.nativeThreadRef.nativeId
 //	  = Claude 会话 id
 const (
-	t3PollInterval = 30 * time.Second
+	t3PollInterval = 5 * time.Minute
 	t3QueryTimeout = 8 * time.Second
 	t3CursorName   = "t3watch.json"
 )
@@ -110,7 +110,7 @@ func (w *t3Watcher) saveCursor(seq int64) {
 	w.seq.Store(seq)
 }
 
-// Enable 打开跟删，然后每 30 秒看一眼。
+// Enable 打开跟删，然后每 5 分钟看一眼。
 //
 //	fromNow=true：用户在设置里刚打开，以当前序号为基线——关着这段时间里 t3 删的也不补
 //	fromNow=false：服务启动时接着上次的游标继续，停机期间发生的删除照样补上

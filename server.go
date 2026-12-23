@@ -44,7 +44,7 @@ func NewServer(ix *Index, marks *MarkStore, addr, stateDir string) *Server {
 	// 的会话要立刻以「已断开」的形态出现，而不是等到第一个 5 秒周期
 	s.recent.Tick(ix, s.liveIDs())
 	go s.recentLoop()
-	// t3 code 跟删默认关闭，由设置里的开关决定（打开后每 30 秒只读看一次）
+	// t3 code 跟删默认关闭，由设置里的开关决定（打开后每 5 分钟只读看一次）
 	s.t3 = newT3Watcher(stateDir, ix, marks)
 	if s.t3 != nil && s.settings.load().T3Sync {
 		s.t3.Enable(false)

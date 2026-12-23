@@ -119,6 +119,9 @@ func (w *t3Watcher) Run() {
 		}
 	}
 
+	if w.lastSeq > 0 {
+		log.Printf("t3 跟删: 已启用（数据库 %s），从事件序号 %d 继续", w.db, w.lastSeq)
+	}
 	for {
 		time.Sleep(t3PollInterval)
 		w.tick()

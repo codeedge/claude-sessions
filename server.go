@@ -43,6 +43,9 @@ func NewServer(ix *Index, marks *MarkStore, addr, stateDir string) *Server {
 	// 的会话要立刻以「已断开」的形态出现，而不是等到第一个 5 秒周期
 	s.recent.Tick(ix, s.liveIDs())
 	go s.recentLoop()
+	if w := newT3Watcher(stateDir, ix, marks); w != nil {
+		go w.Run()
+	}
 	s.routes()
 	return s
 }

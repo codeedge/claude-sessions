@@ -248,6 +248,28 @@ claude-sessions scan                 # 只扫描并打印统计
 - **运行中的会话拒绝删除**（正在被 Claude Code 写入的文件移走会出问题）
 - 支持多选批量删除、回收站批量恢复/清理
 
+**t3 code 跟删（可选）**
+- t3 code 删线程只是**软删除**：它只在自己的 `~/.t3/userdata/statev2.sqlite` 里标
+  `deleted`，`~/.claude/projects` 里的会话一个字节都不动，于是这边会剩一堆「已经没有线程的会话」
+- 本程序每 30 秒只读看一眼它的删除日志（`sqlite3 -readonly`），把对应的会话**收进回收站**：
+  ```sql
+  -- 删了什么：线程 id（只增日志，有自增 sequence）
+  select sequence, stream_id from orchestration_events
+   where sequence > ? and event_type = 'thread.deleted'
+  -- 线程 → Claude 会话 id
+  select json_extract(payload_json,'$.nativeThreadRef.nativeId')
+    from orchestration_v2_projection_provider_threads where thread_id = ?
+  ```
+- 一条 30 秒一轮，游标在 `~/.claude-sessions/t3watch.json`；第一次启用**以当前序号为基线**，
+  t3 里早就删掉的历史会话不回删
+- 保护：**正在跑的不删**、**已收藏的不删**、一个会话被多个线程绑定时只要还有一个活着就不删；
+  删是进回收站，随时能恢复
+- 只依赖命令行 `sqlite3`（>= 3.33，用到 `-json`）；没装 t3 或没装 sqlite3 时功能自动关闭，
+  不影响主程序
+- 想关掉：`T3_SYNC=0` 重启服务；库不在默认位置用 `T3_STATE_DB=/path/statev2.sqlite`
+- 日志：`journalctl -u claude-sessions | grep "t3 跟删"`
+- 注意回收站不会自动过期，跟删多了记得偶尔清一下
+
 ## 收藏数据存在哪
 
 `~/.claude-sessions/marks.json`，以 sessionId 为键，独立于 Claude Code：
@@ -351,6 +373,7 @@ index.go     内存索引：列表、多关键词搜索、软删除/回收站/�
 server.go    HTTP 路由、Markdown 导出、静态资源（go:embed）
 proc.go      进程存活检测
 recent.go    「最近会话」记录：跟着进程状态更新、按 1 小时淘汰、落盘到 recent.json
+t3watch.go   t3 code 跟删：只读它的 sqlite 删除日志，把对应会话收进回收站
 assets/      前端（index.html / app.js / style.css，无构建步骤）
 ```
 

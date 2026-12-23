@@ -248,10 +248,12 @@ claude-sessions scan                 # 只扫描并打印统计
 - **运行中的会话拒绝删除**（正在被 Claude Code 写入的文件移走会出问题）
 - 支持多选批量删除、回收站批量恢复/清理
 
-**t3 code 跟删（可选）**
+**t3 code 跟删（设置里的开关，默认关）**
+- **开关位置**：设置 →「同步 t3 code 的删除」。默认**关闭**，打开后立即生效，关掉立即停止；
+  本机找不到 t3 的库或 `sqlite3` 时这一项是置灰的
 - t3 code 删线程只是**软删除**：它只在自己的 `~/.t3/userdata/statev2.sqlite` 里标
   `deleted`，`~/.claude/projects` 里的会话一个字节都不动，于是这边会剩一堆「已经没有线程的会话」
-- 本程序每 30 秒只读看一眼它的删除日志（`sqlite3 -readonly`），把对应的会话**收进回收站**：
+- 打开后本程序每 30 秒只读看一眼它的删除日志（`sqlite3 -readonly`），把对应的会话**收进回收站**：
   ```sql
   -- 删了什么：线程 id（只增日志，有自增 sequence）
   select sequence, stream_id from orchestration_events
@@ -260,13 +262,14 @@ claude-sessions scan                 # 只扫描并打印统计
   select json_extract(payload_json,'$.nativeThreadRef.nativeId')
     from orchestration_v2_projection_provider_threads where thread_id = ?
   ```
-- 一条 30 秒一轮，游标在 `~/.claude-sessions/t3watch.json`；第一次启用**以当前序号为基线**，
-  t3 里早就删掉的历史会话不回删
+- 一条 30 秒一轮，游标在 `~/.claude-sessions/t3watch.json`；**每次在设置里打开都以当前序号为基线**，
+  关着那段时间 t3 删掉的不补、t3 里早就删掉的历史也不回删
+- 服务重启时按游标接着跑（停机期间发生的删除照样补上）
 - 保护：**正在跑的不删**、**已收藏的不删**、一个会话被多个线程绑定时只要还有一个活着就不删；
   删是进回收站，随时能恢复
-- 只依赖命令行 `sqlite3`（>= 3.33，用到 `-json`）；没装 t3 或没装 sqlite3 时功能自动关闭，
+- 只依赖命令行 `sqlite3`（>= 3.33，用到 `-json`）；没装 t3 或没装 sqlite3 时开关置灰，
   不影响主程序
-- 想关掉：`T3_SYNC=0` 重启服务；库不在默认位置用 `T3_STATE_DB=/path/statev2.sqlite`
+- 库不在默认位置用 `T3_STATE_DB=/path/statev2.sqlite`；`T3_SYNC=0` 可以整个禁用这个功能
 - 日志：`journalctl -u claude-sessions | grep "t3 跟删"`
 - 注意回收站不会自动过期，跟删多了记得偶尔清一下
 

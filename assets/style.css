@@ -818,6 +818,16 @@ body.jump-inside .outline { padding-right: 54px; }
 }
 .stale-bar .btn { padding: 4px 10px; font-size: 12px; }
 
+/* 设置里的勾选项：复选框 + 说明 */
+.check-row {
+  display: flex; align-items: flex-start; gap: 9px;
+  margin: 14px 0 4px; cursor: pointer;
+}
+.check-row input { margin-top: 3px; accent-color: var(--accent); cursor: pointer; flex: none; }
+.check-row span { display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+.check-row em { font-style: normal; color: var(--fg-faint); font-size: 11.5px; line-height: 1.5; }
+.check-row input:disabled + span em { color: var(--warn); }
+
 /* toast + dialog */
 .toast {
   display: flex; align-items: center; gap: 12px;

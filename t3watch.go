@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -46,11 +48,14 @@ type t3Watcher struct {
 	path    string // 游标文件
 	ix      *Index
 	marks   *MarkStore
-	lastSeq int64
+	seq     atomic.Int64
+	mu      sync.Mutex
+	stop    chan struct{}
+	running bool
 }
 
-// newT3Watcher 在没装 t3、没有 sqlite3、或者库文件不存在时返回 nil——
-// 这个功能是纯附加的，缺了不影响主程序。
+// newT3Watcher 建一个 watcher，但默认不跑：要不要跟删由设置里的开关决定。
+// 没装 t3 / 没装 sqlite3 时 available() 为 false，开关会被前端置灰。
 func newT3Watcher(stateDir string, ix *Index, marks *MarkStore) *t3Watcher {
 	if os.Getenv("T3_SYNC") == "0" {
 		return nil
@@ -63,16 +68,18 @@ func newT3Watcher(stateDir string, ix *Index, marks *MarkStore) *t3Watcher {
 		}
 		db = filepath.Join(home, ".t3", "userdata", "statev2.sqlite")
 	}
-	if _, err := os.Stat(db); err != nil {
-		return nil
-	}
-	if _, err := exec.LookPath("sqlite3"); err != nil {
-		log.Printf("t3 跟删: 没找到 sqlite3，功能关闭")
-		return nil
-	}
 	w := &t3Watcher{db: db, path: filepath.Join(stateDir, t3CursorName), ix: ix, marks: marks}
 	w.load()
 	return w
+}
+
+// available 表示本机确实能跟删：有 t3 的库，也有 sqlite3
+func (w *t3Watcher) available() bool {
+	if _, err := os.Stat(w.db); err != nil {
+		return false
+	}
+	_, err := exec.LookPath("sqlite3")
+	return err == nil
 }
 
 func (w *t3Watcher) load() {
@@ -82,7 +89,7 @@ func (w *t3Watcher) load() {
 	}
 	var c t3Cursor
 	if json.Unmarshal(b, &c) == nil && c.LastSequence > 0 {
-		w.lastSeq = c.LastSequence
+		w.seq.Store(c.LastSequence)
 	}
 }
 
@@ -100,32 +107,84 @@ func (w *t3Watcher) saveCursor(seq int64) {
 		log.Printf("t3 跟删: 游标写入失败: %v", err)
 		return
 	}
-	w.lastSeq = seq
+	w.seq.Store(seq)
 }
 
-// Run 每 30 秒看一次 t3 的删除日志。
-func (w *t3Watcher) Run() {
-	// 第一次启用：以当前序号为基线，不回删历史（t3 里早就删掉的会话不动）
-	if w.lastSeq == 0 {
-		var rows []struct {
-			Seq int64 `json:"seq"`
-		}
-		if err := w.query(`select coalesce(max(sequence), 0) as seq from orchestration_events;`, &rows); err == nil && len(rows) == 1 {
-			w.saveCursor(rows[0].Seq)
-			log.Printf("t3 跟删: 已启用（数据库 %s），从事件序号 %d 起生效，历史删除不处理", w.db, rows[0].Seq)
-		} else if err != nil {
-			log.Printf("t3 跟删: 读取事件序号失败（先不启用）: %v", err)
-			return
-		}
+// Enable 打开跟删，然后每 30 秒看一眼。
+//
+//	fromNow=true：用户在设置里刚打开，以当前序号为基线——关着这段时间里 t3 删的也不补
+//	fromNow=false：服务启动时接着上次的游标继续，停机期间发生的删除照样补上
+func (w *t3Watcher) Enable(fromNow bool) {
+	w.mu.Lock()
+	if w.running {
+		w.mu.Unlock()
+		return
+	}
+	if !w.available() {
+		w.mu.Unlock()
+		log.Printf("t3 跟删: 找不到 %s 或 sqlite3，未启用", w.db)
+		return
+	}
+	stop := make(chan struct{})
+	w.stop = stop
+	w.running = true
+	w.mu.Unlock()
+
+	if (fromNow || w.seq.Load() == 0) && !w.baseline() {
+		w.Disable()
+		return
+	}
+	if fromNow {
+		log.Printf("t3 跟删: 已启用（数据库 %s），从事件序号 %d 起生效，之前的删除不处理", w.db, w.seq.Load())
+	} else {
+		log.Printf("t3 跟删: 已恢复（数据库 %s），从事件序号 %d 继续", w.db, w.seq.Load())
 	}
 
-	if w.lastSeq > 0 {
-		log.Printf("t3 跟删: 已启用（数据库 %s），从事件序号 %d 继续", w.db, w.lastSeq)
+	go func() {
+		t := time.NewTicker(t3PollInterval)
+		defer t.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-t.C:
+				w.tick()
+			}
+		}
+	}()
+}
+
+// Disable 关掉跟删（设置里取消勾选）
+func (w *t3Watcher) Disable() {
+	w.mu.Lock()
+	if !w.running {
+		w.mu.Unlock()
+		return
 	}
-	for {
-		time.Sleep(t3PollInterval)
-		w.tick()
+	if w.stop != nil {
+		close(w.stop)
+		w.stop = nil
 	}
+	w.running = false
+	w.mu.Unlock()
+	log.Printf("t3 跟删: 已关闭")
+}
+
+// baseline 把游标对到当前最大事件序号：启用之前 t3 删掉的会话不动
+func (w *t3Watcher) baseline() bool {
+	var rows []struct {
+		Seq int64 `json:"seq"`
+	}
+	if err := w.query(`select coalesce(max(sequence), 0) as seq from orchestration_events;`, &rows); err != nil {
+		log.Printf("t3 跟删: 读取事件序号失败，先不启用: %v", err)
+		return false
+	}
+	seq := int64(0)
+	if len(rows) == 1 {
+		seq = rows[0].Seq
+	}
+	w.saveCursor(seq)
+	return true
 }
 
 func (w *t3Watcher) tick() {
@@ -133,10 +192,11 @@ func (w *t3Watcher) tick() {
 		Seq      int64  `json:"seq"`
 		ThreadID string `json:"thread_id"`
 	}
+	seq := w.seq.Load()
 	q := fmt.Sprintf(`select sequence as seq, stream_id as thread_id
 		from orchestration_events
 		where sequence > %d and event_type = 'thread.deleted'
-		order by sequence limit 200;`, w.lastSeq)
+		order by sequence limit 200;`, seq)
 	if err := w.query(q, &rows); err != nil {
 		// 库被锁 / t3 正在升级之类，下一轮再试，不要刷屏
 		return
@@ -147,7 +207,7 @@ func (w *t3Watcher) tick() {
 			Seq int64 `json:"seq"`
 		}
 		if err := w.query(`select coalesce(max(sequence), 0) as seq from orchestration_events;`, &maxRows); err == nil &&
-			len(maxRows) == 1 && maxRows[0].Seq < w.lastSeq {
+			len(maxRows) == 1 && maxRows[0].Seq < w.seq.Load() {
 			w.saveCursor(maxRows[0].Seq)
 			log.Printf("t3 跟删: 事件序号回退（数据库被重建？），重新基线到 %d", maxRows[0].Seq)
 		}

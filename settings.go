@@ -28,6 +28,16 @@ type settingsResponse struct {
 	Overrides chatDefaults `json:"overrides"`
 	// 以 root 跑时 Claude Code 不允许 bypassPermissions，前端据此禁用那一项
 	Root bool `json:"root,omitempty"`
+	// 是否跟着 t3 code 一起删会话（默认关）
+	T3Sync bool `json:"t3Sync"`
+	// 本机有没有可用的 t3 库；没有就把开关置灰
+	T3Available bool `json:"t3Available"`
+}
+
+// settingsData 是真正落盘的内容：聊天默认值 + 几个开关
+type settingsData struct {
+	chatDefaults
+	T3Sync bool `json:"t3Sync,omitempty"`
 }
 
 type settingsStore struct {
@@ -38,8 +48,8 @@ func newSettingsStore(stateDir string) *settingsStore {
 	return &settingsStore{path: filepath.Join(stateDir, "settings.json")}
 }
 
-func (st *settingsStore) load() chatDefaults {
-	var d chatDefaults
+func (st *settingsStore) load() settingsData {
+	var d settingsData
 	b, err := os.ReadFile(st.path)
 	if err != nil {
 		return d
@@ -48,7 +58,7 @@ func (st *settingsStore) load() chatDefaults {
 	return d
 }
 
-func (st *settingsStore) save(d chatDefaults) error {
+func (st *settingsStore) save(d settingsData) error {
 	b, err := json.MarshalIndent(d, "", "  ")
 	if err != nil {
 		return err
@@ -129,11 +139,17 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 	if ov.PermissionMode != "" {
 		eff.PermissionMode = ov.PermissionMode
 	}
-	writeJSON(w, 200, settingsResponse{chatDefaults: eff, CLI: cli, CLIRaw: raw, Overrides: ov, Root: os.Geteuid() == 0})
+	writeJSON(w, 200, settingsResponse{
+		chatDefaults: eff, CLI: cli, CLIRaw: raw, Overrides: ov.chatDefaults,
+		Root: os.Geteuid() == 0, T3Sync: ov.T3Sync, T3Available: s.t3 != nil && s.t3.available(),
+	})
 }
 
 func (s *Server) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
-	var req chatDefaults
+	var req struct {
+		chatDefaults
+		T3Sync *bool `json:"t3Sync"`
+	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 8<<10)).Decode(&req); err != nil {
 		writeErr(w, 400, "请求体解析失败")
 		return
@@ -146,9 +162,24 @@ func (s *Server) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "以 root 运行时不支持「跳过全部权限」，请选「自动接受编辑」")
 		return
 	}
-	if err := s.settings.save(req); err != nil {
+	next := settingsData{chatDefaults: req.chatDefaults, T3Sync: s.settings.load().T3Sync}
+	if req.T3Sync != nil {
+		next.T3Sync = *req.T3Sync
+	}
+	if next.T3Sync && (s.t3 == nil || !s.t3.available()) {
+		writeErr(w, 400, "没找到 t3 code 的数据库（~/.t3/userdata/statev2.sqlite）或 sqlite3，无法开启")
+		return
+	}
+	if err := s.settings.save(next); err != nil {
 		writeErr(w, 500, "保存失败: "+err.Error())
 		return
+	}
+	if s.t3 != nil {
+		if next.T3Sync {
+			s.t3.Enable(true)
+		} else {
+			s.t3.Disable()
+		}
 	}
 	writeJSON(w, 200, map[string]any{"ok": true})
 }

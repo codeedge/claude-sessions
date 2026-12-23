@@ -303,7 +303,7 @@ const CHAT = {
 };
 
 // 服务端下发的默认选项（模型/强度/权限）
-const DEFAULTS = { model: '', effort: '', permissionMode: '', cli: {}, overrides: {}, root: false };
+const DEFAULTS = { model: '', effort: '', permissionMode: '', cli: {}, overrides: {}, root: false, t3Sync: false, t3Available: false };
 
 const EFFORT_LEVELS = [
   ['', '默认强度'], ['low', '低'], ['medium', '中'], ['high', '高'], ['xhigh', '很高'], ['max', '最高'],
@@ -3165,6 +3165,8 @@ async function loadSettings() {
     DEFAULTS.cliRaw = r.cliRaw || {};
     DEFAULTS.overrides = r.overrides || {};
     DEFAULTS.root = !!r.root;
+    DEFAULTS.t3Sync = !!r.t3Sync;
+    DEFAULTS.t3Available = !!r.t3Available;
     applyDefaultsToComposer();
   } catch {}
 }
@@ -3185,6 +3187,11 @@ function initSettings() {
     $('#set-model').value = DEFAULTS.overrides.model || '';
     $('#set-effort').value = DEFAULTS.overrides.effort || '';
     $('#set-mode').value = DEFAULTS.overrides.permissionMode || '';
+    $('#set-t3-sync').checked = !!DEFAULTS.t3Sync;
+    $('#set-t3-sync').disabled = !DEFAULTS.t3Available;
+    $('#set-t3-hint').textContent = DEFAULTS.t3Available
+      ? 't3 里删线程时，把对应的 Claude 会话移进回收站'
+      : '本机没找到 t3 code 的数据库（~/.t3/userdata/statev2.sqlite），无法开启';
 
     const rawM = DEFAULTS.cliRaw.model;
     const shownM = DEFAULTS.cli.model;
@@ -3216,6 +3223,7 @@ function initSettings() {
           model: $('#set-model').value,
           effort: $('#set-effort').value,
           permissionMode: $('#set-mode').value,
+          t3Sync: $('#set-t3-sync').checked,
         }),
       });
       dlg.close('saved');

@@ -110,11 +110,10 @@ func (w *t3Watcher) saveCursor(seq int64) {
 	w.seq.Store(seq)
 }
 
-// Enable 打开跟删，然后每 30 分钟看一眼。
-//
-//	fromNow=true：用户在设置里刚打开，以当前序号为基线——关着这段时间里 t3 删的也不补
-//	fromNow=false：服务启动时接着上次的游标继续，停机期间发生的删除照样补上
-func (w *t3Watcher) Enable(fromNow bool) {
+// Enable 打开跟删：先把积着的删除补一轮，之后每 30 分钟看一次。
+// 只有「从没跑过」（游标为 0）才以当前序号为基线，不回溯历史；
+// 之后无论是服务重启还是在设置里关了又开，都从游标继续——关着那段时间删的会补上。
+func (w *t3Watcher) Enable() {
 	w.mu.Lock()
 	if w.running {
 		w.mu.Unlock()
@@ -130,14 +129,15 @@ func (w *t3Watcher) Enable(fromNow bool) {
 	w.running = true
 	w.mu.Unlock()
 
-	if (fromNow || w.seq.Load() == 0) && !w.baseline() {
+	fresh := w.seq.Load() == 0
+	if fresh && !w.baseline() {
 		w.Disable()
 		return
 	}
-	if fromNow {
+	if fresh {
 		log.Printf("t3 跟删: 已启用（数据库 %s），从事件序号 %d 起生效，之前的删除不处理", w.db, w.seq.Load())
 	} else {
-		log.Printf("t3 跟删: 已恢复（数据库 %s），从事件序号 %d 继续", w.db, w.seq.Load())
+		log.Printf("t3 跟删: 已启用（数据库 %s），从事件序号 %d 继续，关着期间的删除会补上", w.db, w.seq.Load())
 	}
 
 	go func() {

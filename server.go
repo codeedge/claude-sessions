@@ -47,7 +47,7 @@ func NewServer(ix *Index, marks *MarkStore, addr, stateDir string) *Server {
 	// t3 code 跟删默认关闭，由设置里的开关决定（打开后每 30 分钟只读看一次）
 	s.t3 = newT3Watcher(stateDir, ix, marks)
 	if s.t3 != nil && s.settings.load().T3Sync {
-		s.t3.Enable(false)
+		s.t3.Enable()
 	}
 	s.routes()
 	return s

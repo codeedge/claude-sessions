@@ -176,7 +176,7 @@ func (s *Server) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.t3 != nil {
 		if next.T3Sync {
-			s.t3.Enable(true)
+			s.t3.Enable()
 		} else {
 			s.t3.Disable()
 		}

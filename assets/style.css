@@ -823,8 +823,13 @@ body.jump-inside .outline { padding-right: 54px; }
   display: flex; align-items: flex-start; gap: 9px;
   margin: 14px 0 4px; cursor: pointer;
 }
-.check-row input { margin-top: 3px; accent-color: var(--accent); cursor: pointer; flex: none; }
+.check-row input {
+  /* 覆盖 .field input 的整宽/内边距，否则复选框会被拉成一条 */
+  width: auto; padding: 0; border: 0; background: none;
+  margin-top: 3px; accent-color: var(--accent); cursor: pointer; flex: none;
+}
 .check-row span { display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+.check-row em { margin-left: 0; }
 .check-row em { font-style: normal; color: var(--fg-faint); font-size: 11.5px; line-height: 1.5; }
 .check-row input:disabled + span em { color: var(--warn); }
 

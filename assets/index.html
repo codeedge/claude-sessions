@@ -226,17 +226,17 @@
   <h2>默认设置</h2>
   <div class="dlg-sub">新建会话和继续对话时会用这里的默认值。没设的项跟随 Claude CLI 的配置。</div>
 
-  <label class="field">
+  <div class="field">
     <span>默认模型 <em id="set-model-src"></em></span>
-    <select id="set-model"></select>
-  </label>
-  <label class="field">
+    <select id="set-model" aria-label="默认模型"></select>
+  </div>
+  <div class="field">
     <span>思考强度 <em id="set-effort-src"></em></span>
-    <select id="set-effort"></select>
-  </label>
-  <label class="field">
+    <select id="set-effort" aria-label="思考强度"></select>
+  </div>
+  <div class="field">
     <span>权限模式 <em id="set-mode-src"></em></span>
-    <select id="set-mode">
+    <select id="set-mode" aria-label="权限模式">
       <option value="">跟随 CLI</option>
       <option value="auto">自动（auto，CLI 默认）</option>
       <option value="ask">每次询问权限</option>
@@ -244,7 +244,7 @@
       <option value="plan">只读（规划）</option>
       <option value="bypassPermissions">跳过全部权限</option>
     </select>
-  </label>
+  </div>
 
   <label class="field check-row" id="set-t3-row">
     <input type="checkbox" id="set-t3-sync">
@@ -254,8 +254,8 @@
   <div class="dlg-actions">
     <button class="btn ghost" id="set-reset">恢复跟随 CLI</button>
     <span style="flex:1"></span>
-    <button class="btn ghost" id="set-cancel">取消</button>
     <button class="btn primary" id="set-save">保存</button>
+    <button class="btn ghost" id="set-cancel">取消</button>
   </div>
 </dialog>
 

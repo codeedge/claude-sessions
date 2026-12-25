@@ -1388,7 +1388,11 @@ async function toggleArchive(id) {
     });
     applyMark(id, { archived });
     toast(archived ? '已存到「存档」' : '已移出存档');
-    await Promise.all([loadSessions(), loadStats(), loadProjects()]);
+    // 在详情页点存档不该被踢回列表：只有列表视图才重取列表，
+    // 统计和侧栏计数（不含存档会话）两种视图都要更新
+    const jobs = [loadStats(), loadProjects()];
+    if (document.body.dataset.view === 'list') jobs.push(loadSessions());
+    await Promise.all(jobs);
     if (S.detail && S.detail.id === id) syncDetailArchive();
   } catch (err) {
     toast('保存失败: ' + err.message, true);

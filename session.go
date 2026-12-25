@@ -112,17 +112,19 @@ type SessionInfo struct {
 // Hit is a search result: a session plus a snippet of the matching region.
 type Hit struct {
 	SessionInfo
-	Snippet string   `json:"snippet,omitempty"`
-	Matches int      `json:"matches"`
-	Starred bool     `json:"starred,omitempty"`
-	Tags    []string `json:"tags,omitempty"`
-	Note    string   `json:"note,omitempty"`
+	Snippet  string   `json:"snippet,omitempty"`
+	Matches  int      `json:"matches"`
+	Starred  bool     `json:"starred,omitempty"`
+	Archived bool     `json:"archived,omitempty"`
+	Tags     []string `json:"tags,omitempty"`
+	Note     string   `json:"note,omitempty"`
 }
 
 // SessionDetail is returned when opening a conversation.
 type SessionDetail struct {
 	SessionInfo
 	Starred    bool        `json:"starred,omitempty"`
+	Archived   bool        `json:"archived,omitempty"`
 	Tags       []string    `json:"tags,omitempty"`
 	Note       string      `json:"note,omitempty"`
 	Turns      []Turn      `json:"turns"`

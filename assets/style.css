@@ -229,6 +229,17 @@ body[data-view="trash"] .sidebar { display: none; }
 }
 .star-btn.on:hover { background: color-mix(in srgb, var(--star) 26%, transparent); }
 .row-title .star-btn { margin: -3px 0 -3px -4px; }
+
+/* 存档按钮：跟收藏并排，但用分支色区分 */
+.star-btn.arch-btn:hover { color: var(--branch); }
+.star-btn.arch-btn.on {
+  color: var(--branch);
+  background: color-mix(in srgb, var(--branch) 13%, transparent);
+}
+.star-btn.arch-btn.on:hover { background: color-mix(in srgb, var(--branch) 26%, transparent); }
+.row-title .arch-btn { margin-left: -6px; }
+.row.archived { border-left: 2px solid color-mix(in srgb, var(--branch) 55%, transparent); }
+.proj.archive-filter .proj-name { color: var(--branch); }
 .row.starred { border-left: 2px solid color-mix(in srgb, var(--warn) 55%, transparent); }
 .row.starred .row-title .t { color: var(--fav); }
 .row-note-inline {

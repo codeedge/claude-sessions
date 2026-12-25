@@ -395,6 +395,7 @@ func (s *Server) handleList(w http.ResponseWriter, r *http.Request) {
 		Limit:   limit,
 		Offset:  offset,
 		Starred: q.Get("star") == "1",
+		Archive: q.Get("archive") == "1",
 		Tag:     q.Get("tag"),
 		Asc:     q.Get("asc") == "1",
 		Mark:    s.marks.Get,
@@ -433,7 +434,7 @@ func (s *Server) handleDetail(w http.ResponseWriter, r *http.Request) {
 	if d.Turns == nil {
 		d.Turns = []Turn{}
 	}
-	fillMark(&d.Starred, &d.Tags, &d.Note, s.marks.Get(id))
+	fillMark(&d.Starred, &d.Archived, &d.Tags, &d.Note, s.marks.Get(id))
 	writeJSON(w, 200, d)
 }
 
@@ -600,8 +601,9 @@ func (s *Server) handlePurge(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"purged": done, "errors": errs})
 }
 
-func fillMark(starred *bool, tags *[]string, note *string, m Mark) {
+func fillMark(starred, archived *bool, tags *[]string, note *string, m Mark) {
 	*starred = m.Starred
+	*archived = m.Archived
 	*tags = m.Tags
 	*note = m.Note
 }
@@ -615,17 +617,19 @@ func (s *Server) handleTags(w http.ResponseWriter, r *http.Request) {
 }
 
 type markUpdate struct {
-	ID      string    `json:"id"`
-	Starred *bool     `json:"starred,omitempty"`
-	Tags    *[]string `json:"tags,omitempty"`
-	Note    *string   `json:"note,omitempty"`
+	ID       string    `json:"id"`
+	Starred  *bool     `json:"starred,omitempty"`
+	Archived *bool     `json:"archived,omitempty"`
+	Tags     *[]string `json:"tags,omitempty"`
+	Note     *string   `json:"note,omitempty"`
 }
 
 func (s *Server) handleUpdateMarks(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Updates []markUpdate `json:"updates"`
-		IDs     []string     `json:"ids"`
-		Starred *bool        `json:"starred"`
+		Updates  []markUpdate `json:"updates"`
+		IDs      []string     `json:"ids"`
+		Starred  *bool        `json:"starred"`
+		Archived *bool        `json:"archived"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 4<<20)).Decode(&body); err != nil {
 		writeErr(w, 400, "请求体解析失败")
@@ -633,6 +637,15 @@ func (s *Server) handleUpdateMarks(w http.ResponseWriter, r *http.Request) {
 	}
 
 	applied := map[string]Mark{}
+	if len(body.IDs) > 0 && body.Archived != nil {
+		if err := s.marks.Archive(body.IDs, *body.Archived); err != nil {
+			writeErr(w, 500, "保存标记失败: "+err.Error())
+			return
+		}
+		for _, id := range body.IDs {
+			applied[id] = s.marks.Get(id)
+		}
+	}
 	if len(body.IDs) > 0 && body.Starred != nil {
 		if err := s.marks.Star(body.IDs, *body.Starred); err != nil {
 			writeErr(w, 500, "保存标记失败: "+err.Error())
@@ -646,7 +659,7 @@ func (s *Server) handleUpdateMarks(w http.ResponseWriter, r *http.Request) {
 		if u.ID == "" {
 			continue
 		}
-		m, err := s.marks.Set(u.ID, u.Starred, u.Tags, u.Note)
+		m, err := s.marks.Set(u.ID, u.Starred, u.Tags, u.Note, u.Archived)
 		if err != nil {
 			writeErr(w, 500, "保存标记失败: "+err.Error())
 			return

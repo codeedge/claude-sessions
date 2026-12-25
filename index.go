@@ -38,6 +38,8 @@ type Index struct {
 	running   map[string]bool
 	runningAt time.Time
 
+	markSrc func(string) Mark // 汇总统计时用来跳过存档的会话
+
 	detailMu    sync.Mutex
 	detailBytes int64 // 缓存的估算总字节
 	detailTick  int64
@@ -563,6 +565,14 @@ func (ix *Index) refreshRunning() {
 	ix.mu.Unlock()
 }
 
+// SetMarkSource 让 Projects/Stats 这类汇总能跳过「存档」的会话，
+// 否则侧栏和底部的数字会跟列表对不上。
+func (ix *Index) SetMarkSource(fn func(string) Mark) {
+	ix.mu.Lock()
+	ix.markSrc = fn
+	ix.mu.Unlock()
+}
+
 func (ix *Index) isRunning(id string) bool {
 	ix.runningMu.Lock()
 	defer ix.runningMu.Unlock()
@@ -604,6 +614,7 @@ type ListOpts struct {
 	Limit   int
 	Offset  int
 	Starred bool   // only starred sessions
+	Archive bool   // only archived sessions（默认把存档的排除在列表外）
 	Tag     string // only sessions carrying this tag
 	Asc     bool   // reverse the natural order of the chosen sort key
 	Mark    func(id string) Mark
@@ -634,6 +645,13 @@ func (ix *Index) List(opts ListOpts) ([]Hit, int, int64) {
 		if opts.Mark != nil {
 			mark = opts.Mark(s.ID)
 		}
+		if opts.Archive {
+			if !mark.Archived {
+				continue
+			}
+		} else if mark.Archived {
+			continue // 存档的不进日常列表
+		}
 		if opts.Starred && !mark.Starred {
 			continue
 		}
@@ -648,10 +666,10 @@ func (ix *Index) List(opts ListOpts) ([]Hit, int, int64) {
 				continue
 			}
 			hits = append(hits, Hit{SessionInfo: *s, Snippet: snippet, Matches: n,
-				Starred: mark.Starred, Tags: mark.Tags, Note: mark.Note})
+				Starred: mark.Starred, Archived: mark.Archived, Tags: mark.Tags, Note: mark.Note})
 			continue
 		}
-		hits = append(hits, Hit{SessionInfo: *s, Starred: mark.Starred, Tags: mark.Tags, Note: mark.Note})
+		hits = append(hits, Hit{SessionInfo: *s, Starred: mark.Starred, Archived: mark.Archived, Tags: mark.Tags, Note: mark.Note})
 	}
 
 	// Each key has a natural order (newest / biggest first, titles A→Z); Asc
@@ -748,7 +766,11 @@ func (ix *Index) Projects() []ProjectStat {
 	ix.mu.RLock()
 	defer ix.mu.RUnlock()
 	agg := map[string]*ProjectStat{}
+	fn := ix.markSrc
 	for _, s := range ix.sessions {
+		if fn != nil && fn(s.ID).Archived {
+			continue
+		}
 		p, ok := agg[s.Project]
 		if !ok {
 			p = &ProjectStat{Path: s.Project}
@@ -802,8 +824,14 @@ func (ix *Index) Stats() Stats {
 	defer ix.mu.RUnlock()
 	var size int64
 	running := 0
+	archived := 0
 	proj := map[string]bool{}
+	fn := ix.markSrc
 	for _, s := range ix.sessions {
+		if fn != nil && fn(s.ID).Archived {
+			archived++
+			continue
+		}
 		size += s.Size
 		proj[s.Project] = true
 		if s.Running {
@@ -811,7 +839,7 @@ func (ix *Index) Stats() Stats {
 		}
 	}
 	st := Stats{
-		Sessions:  len(ix.sessions),
+		Sessions:  len(ix.sessions) - archived,
 		Projects:  len(proj),
 		Bytes:     size,
 		ScannedAt: ix.scanned,

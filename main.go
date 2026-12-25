@@ -84,6 +84,8 @@ func main() {
 	appBuild = detectBuild()
 	ix := NewIndex(*home, *state)
 	marks := NewMarkStore(*state)
+	// 汇总统计跳过存档的会话，侧栏和底部的数字才跟列表对得上
+	ix.SetMarkSource(marks.Get)
 
 	if os.Getenv("HOME") == "" {
 		log.Printf("提示: 环境里没有 HOME，已回退到 %s", userHome())

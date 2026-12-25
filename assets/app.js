@@ -292,6 +292,9 @@ function clearHighlight(root) {
 /* ----------------------------------------------------------------- state */
 const STAR_FILLED = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.6l2.94 5.96 6.58.96-4.76 4.64 1.12 6.55L12 17.62l-5.88 3.09 1.12-6.55L2.48 9.52l6.58-.96z" fill="currentColor"/></svg>';
 const STAR_OUTLINE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4.3l2.35 4.77 5.26.77-3.81 3.71.9 5.24L12 16.32l-4.7 2.47.9-5.24-3.81-3.71 5.26-.77z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>';
+// 存档：一个带盖子的箱子
+const ARCHIVE_ON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 4.8h17v4h-17z" fill="currentColor"/><path d="M5 8.8h14v10.4H5z" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M9.6 12.2h4.8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>';
+const ARCHIVE_OFF = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 4.8h17v4h-17z" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M5 8.8h14v10.4H5z" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M9.6 12.2h4.8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>';
 
 // 当前会话的聊天状态：SSE 连接、流式内容、待确认的权限请求
 const CHAT = {
@@ -322,6 +325,7 @@ const S = {
   selected: new Set(),
   marks: {},
   starOnly: false,
+  archivedOnly: false,
   globalCount: null,
   booted: false,
   pointer: null,
@@ -543,6 +547,9 @@ function init() {
   });
   $('#bulk-star').addEventListener('click', () => bulkStar(true));
   $('#bulk-unstar').addEventListener('click', () => bulkStar(false));
+  $('#bulk-archive').addEventListener('click', () => bulkArchive(true));
+  $('#bulk-unarchive').addEventListener('click', () => bulkArchive(false));
+  $('#d-archive').addEventListener('click', () => { if (S.detailId) toggleArchive(S.detailId); });
   $('#d-star').addEventListener('click', () => { if (S.detailId) toggleStar(S.detailId); });
   $('#conv-search').addEventListener('input', debounce(onConvSearch, 240));
   $('#conv-search').addEventListener('keydown', (e) => {
@@ -631,6 +638,10 @@ function starCount() {
   return Object.values(S.marks || {}).filter((m) => m.starred).length;
 }
 
+function archiveCount() {
+  return Object.values(S.marks || {}).filter((m) => m.archived).length;
+}
+
 function renderProjects() {
   const total = S.projects.reduce((a, p) => a + p.count, 0);
   $('#project-count').textContent = S.projects.length;
@@ -638,13 +649,16 @@ function renderProjects() {
   const rows = [`<button class="proj star-filter" data-star-filter="1" aria-current="${S.starOnly}">
       <span class="proj-name">★ 收藏</span><span class="proj-n">${starCount()}</span>
     </button>`,
-    `<button class="proj all" data-project="" aria-current="${!S.starOnly && S.project === ''}">
+    `<button class="proj archive-filter" data-archive-filter="1" aria-current="${S.archivedOnly}">
+      <span class="proj-name">▣ 存档</span><span class="proj-n">${archiveCount()}</span>
+    </button>`,
+    `<button class="proj all" data-project="" aria-current="${!S.starOnly && !S.archivedOnly && S.project === ''}">
       <span class="proj-name">全部会话</span><span class="proj-n">${total}</span>
     </button>`];
 
   for (const p of S.projects) {
     rows.push(`<div class="proj-row">
-      <button class="proj" data-project="${esc(p.path)}" title="${esc(p.path)}" aria-current="${!S.starOnly && S.project === p.path}">
+      <button class="proj" data-project="${esc(p.path)}" title="${esc(p.path)}" aria-current="${!S.starOnly && !S.archivedOnly && S.project === p.path}">
         <span class="proj-name">${esc(projLabel(p.path))}</span>
         <span class="proj-n">${p.count}</span>
       </button>
@@ -778,6 +792,7 @@ function hoverCardHTML(item, data) {
   }
 
   const starred = !!(item.starred || (S.marks[item.id] && S.marks[item.id].starred));
+  const archived = !!(item.archived || (S.marks[item.id] && S.marks[item.id].archived));
   const noteLine = item.note ? `<div class="hc-note">✎ ${esc(truncate(item.note, 160))}</div>` : '';
 
   return `<div class="hc-head">
@@ -799,6 +814,7 @@ function hoverCardHTML(item, data) {
     <div class="hc-actions">
       <button class="btn" type="button" data-hc-open="${esc(item.id)}">打开会话</button>
       <button class="btn ghost" type="button" data-hc-note="${esc(item.id)}" title="只写备注，不影响收藏">备注</button>
+      <button class="btn ghost" type="button" data-hc-arch="${esc(item.id)}" title="收进「存档」，不删除">${archived ? '移出存档' : '存档'}</button>
       <button class="btn danger" type="button" data-hc-del="${esc(item.id)}" ${starred ? 'disabled title="已收藏，取消收藏后才能删除"' : ''}>删除</button>
       <span class="hc-hint">${starred ? '★ 已收藏' : '可撤销'}</span>
     </div>`;
@@ -845,6 +861,12 @@ function onHoverCardClick(e) {
   if (noteBtn) {
     hideHoverCard();
     openNoteDialog(noteBtn.dataset.hcNote);
+    return;
+  }
+  const archBtn = e.target.closest('[data-hc-arch]');
+  if (archBtn) {
+    hideHoverCard();
+    toggleArchive(archBtn.dataset.hcArch);
     return;
   }
   const starBtn = e.target.closest('[data-hc-star]');
@@ -928,6 +950,7 @@ async function loadSessions(opts = {}) {
     if (S.asc) params.set('asc', '1');
     if (!S.booted || opts.fresh) params.set('fresh', '1');
     if (S.starOnly) params.set('star', '1');
+    if (S.archivedOnly) params.set('archive', '1');
     const res = await api('/api/sessions?' + params.toString());
     S.items = res.items || [];
     S.total = res.total || 0;
@@ -999,6 +1022,7 @@ function renderList() {
 
   const filters = [];
   if (S.starOnly) filters.push('<b>★ 收藏</b>');
+  if (S.archivedOnly) filters.push('<b>▣ 存档</b>');
   if (S.project) filters.push(`项目 <b>${esc(projLabel(S.project))}</b>`);
   const scope = filters.length ? ' · ' + filters.join(' + ') : '';
   if (S.q) {
@@ -1036,6 +1060,8 @@ function rowHTML(it, nested = false, hideForked = false) {
     ? `<span class="badge" title="被分支了 ${it.forkCount} 次">分支 ${it.forkCount}</span>` : '';
   const starred = !!(it.starred || (S.marks[it.id] && S.marks[it.id].starred));
   const star = `<button class="star-btn${starred ? ' on' : ''}" data-star="${esc(it.id)}" title="${starred ? '已收藏 · 点击编辑备注' : '收藏（可填备注）'}" aria-pressed="${starred}">${starred ? STAR_FILLED : STAR_OUTLINE}</button>`;
+  const archived = !!(it.archived || (S.marks[it.id] && S.marks[it.id].archived));
+  const archBtn = `<button class="star-btn arch-btn${archived ? ' on' : ''}" data-arch="${esc(it.id)}" title="${archived ? '已存档 · 点击取消' : '存到「存档」（从日常列表里收起来，不删除）'}" aria-pressed="${archived}">${archived ? ARCHIVE_ON : ARCHIVE_OFF}</button>`;
   // 收藏的备注跟在标题后面：标题【备注】
   const note = (starred && it.note) ? `<span class="row-note-inline" title="${esc(it.note)}">【${esc(truncate(it.note, 80))}】</span>` : '';
 
@@ -1067,7 +1093,7 @@ function rowHTML(it, nested = false, hideForked = false) {
     <div class="chk-cell"><input type="checkbox" data-check="${esc(it.id)}" ${selected ? 'checked' : ''} aria-label="选择会话"></div>
     <div class="row-main">
       <div class="row-title">
-        ${star}
+        ${star}${archBtn}
         <span class="t">${hlText(it.title || '(无标题)', S.q)}</span>
         ${note}
         ${live}${branch}${subs}${fork}${forked}
@@ -1126,6 +1152,12 @@ function onListClick(e) {
     toggleStar(starBtn.dataset.star);
     return;
   }
+  const archBtn = e.target.closest('[data-arch]');
+  if (archBtn) {
+    e.stopPropagation();
+    toggleArchive(archBtn.dataset.arch);
+    return;
+  }
   const row = e.target.closest('.row');
   if (!row) return;
   openDetail(row.dataset.id);
@@ -1146,6 +1178,8 @@ function updateBulkBar() {
   $('#bulk-delete').hidden = n === 0;
   $('#bulk-star').hidden = n === 0;
   $('#bulk-unstar').hidden = n === 0;
+  $('#bulk-archive').hidden = n === 0;
+  $('#bulk-unarchive').hidden = n === 0;
   $('#bulk-count').textContent = n ? `(${n})` : '';
   const all = S.items.length > 0 && S.items.every((it) => S.selected.has(it.id));
   $('#select-all').checked = all;
@@ -1169,6 +1203,23 @@ async function bulkStar(starred) {
     toast(starred ? `已收藏 ${ids.length} 个会话` : `已取消收藏 ${ids.length} 个`);
   } catch (err) {
     toast('保存标记失败: ' + err.message, true);
+  }
+}
+
+async function bulkArchive(archived) {
+  const ids = Array.from(S.selected);
+  if (!ids.length) return;
+  try {
+    await api('/api/marks', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ids, archived }),
+    });
+    for (const id of ids) applyMark(id, { archived });
+    S.selected.clear();
+    toast(archived ? `已存档 ${ids.length} 个会话` : `已移出存档 ${ids.length} 个`);
+    await Promise.all([loadSessions(), loadStats(), loadProjects()]);
+  } catch (err) {
+    toast('保存失败: ' + err.message, true);
   }
 }
 
@@ -1242,9 +1293,15 @@ function onProjectClick(e) {
   S.selected.clear();
   if (btn.dataset.starFilter) {
     S.starOnly = !S.starOnly;
+    S.archivedOnly = false;
+  } else if (btn.dataset.archiveFilter) {
+    S.archivedOnly = !S.archivedOnly;
+    S.starOnly = false;
+    S.project = '';
   } else {
     S.project = btn.dataset.project || '';
     S.starOnly = false;
+    S.archivedOnly = false;
   }
   renderProjects();
   loadSessions();
@@ -1319,24 +1376,46 @@ async function toggleStar(id) {
   }
 }
 
+// 存档：从日常列表里收起来，不删任何东西；只有点左侧「▣ 存档」才看得到
+async function toggleArchive(id) {
+  const fromItems = S.items.find((i) => i.id === id) || {};
+  const cur = !!((S.marks[id] && S.marks[id].archived) || fromItems.archived);
+  const archived = !cur;
+  try {
+    await api('/api/marks', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ updates: [{ id, archived }] }),
+    });
+    applyMark(id, { archived });
+    toast(archived ? '已存到「存档」' : '已移出存档');
+    await Promise.all([loadSessions(), loadStats(), loadProjects()]);
+    if (S.detail && S.detail.id === id) syncDetailArchive();
+  } catch (err) {
+    toast('保存失败: ' + err.message, true);
+  }
+}
+
 function applyMark(id, patch) {
   const existing = S.marks[id] || {};
   const merged = { ...existing, ...patch };
-  const clean = !merged.starred && !(merged.tags || []).length && !merged.note;
+  const clean = !merged.starred && !merged.archived && !(merged.tags || []).length && !merged.note;
   if (clean) delete S.marks[id];
   else S.marks[id] = merged;
 
   const it = S.items.find((i) => i.id === id);
   if (it) {
     it.starred = !!merged.starred;
+    it.archived = !!merged.archived;
     it.tags = merged.tags || [];
     it.note = merged.note || '';
   }
   if (S.detail && S.detail.id === id) {
     S.detail.starred = !!merged.starred;
+    S.detail.archived = !!merged.archived;
     S.detail.tags = merged.tags || [];
     S.detail.note = merged.note || '';
     syncDetailStar();
+    syncDetailArchive();
   }
   renderList();
   renderProjects();
@@ -1495,6 +1574,7 @@ function renderDetail() {
     (noteChip ? `<span class="detail-mark">${noteChip}</span>` : '') + subs;
 
   syncDetailStar();
+  syncDetailArchive();
 
   renderTurns();
   renderOutline();
@@ -1891,6 +1971,18 @@ function renderBranchBanner() {
     box.hidden = true;
     box.innerHTML = '';
   }
+}
+
+// 详情页的存档按钮跟着状态走
+function syncDetailArchive() {
+  const d = S.detail;
+  const btn = $('#d-archive');
+  if (!d || !btn) return;
+  const archived = !!(d.archived || (S.marks[d.id] && S.marks[d.id].archived));
+  btn.innerHTML = archived ? ARCHIVE_ON : ARCHIVE_OFF;
+  btn.classList.toggle('on', archived);
+  btn.title = archived ? '已存档 · 点击取消' : '存到「存档」（从日常列表里收起来，不删）';
+  btn.setAttribute('aria-pressed', String(archived));
 }
 
 // 详情页星标跟着收藏状态走（点星标、在别处取消收藏都要同步）

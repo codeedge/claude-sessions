@@ -14,14 +14,17 @@ import (
 // Marks live in the application's own state directory, never inside ~/.claude.
 // Claude Code therefore never sees them and cannot be confused by them.
 type Mark struct {
-	Starred   bool      `json:"starred,omitempty"`
-	Tags      []string  `json:"tags,omitempty"`
-	Note      string    `json:"note,omitempty"`
-	UpdatedAt time.Time `json:"updatedAt,omitempty"`
+	Starred  bool     `json:"starred,omitempty"`
+	Archived bool     `json:"archived,omitempty"` // 存档：从日常列表里收起来，但没删
+	Tags     []string `json:"tags,omitempty"`
+	Note     string   `json:"note,omitempty"`
+	// ArchivedAt 只用于显示「什么时候存的档」；用指针是为了没存档时不出现在 JSON 里
+	ArchivedAt *time.Time `json:"archivedAt,omitempty"`
+	UpdatedAt  time.Time  `json:"updatedAt,omitempty"`
 }
 
 func (m Mark) empty() bool {
-	return !m.Starred && len(m.Tags) == 0 && m.Note == ""
+	return !m.Starred && !m.Archived && len(m.Tags) == 0 && m.Note == ""
 }
 
 type markFile struct {
@@ -130,7 +133,7 @@ func (s *MarkStore) All() map[string]Mark {
 }
 
 // Set applies a partial update. Nil fields are left untouched.
-func (s *MarkStore) Set(id string, starred *bool, tags *[]string, note *string) (Mark, error) {
+func (s *MarkStore) Set(id string, starred *bool, tags *[]string, note *string, archived *bool) (Mark, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.reloadIfChanged()
@@ -146,6 +149,17 @@ func (s *MarkStore) Set(id string, starred *bool, tags *[]string, note *string) 
 		m.Note = strings.TrimSpace(*note)
 		if len([]rune(m.Note)) > maxNoteLen {
 			m.Note = string([]rune(m.Note)[:maxNoteLen])
+		}
+	}
+	if archived != nil {
+		m.Archived = *archived
+		if *archived {
+			if m.ArchivedAt == nil {
+				now := time.Now()
+				m.ArchivedAt = &now
+			}
+		} else {
+			m.ArchivedAt = nil
 		}
 	}
 	m.UpdatedAt = time.Now()
@@ -174,6 +188,36 @@ func (s *MarkStore) Star(ids []string, starred bool) error {
 		}
 		m := s.marks[id]
 		m.Starred = starred
+		m.UpdatedAt = now
+		if m.empty() {
+			delete(s.marks, id)
+			continue
+		}
+		s.marks[id] = m
+	}
+	return s.save()
+}
+
+// Archive sets the archived flag on many sessions at once.
+func (s *MarkStore) Archive(ids []string, archived bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.reloadIfChanged()
+	now := time.Now()
+	for _, id := range ids {
+		if id == "" {
+			continue
+		}
+		m := s.marks[id]
+		m.Archived = archived
+		if archived {
+			if m.ArchivedAt == nil {
+				t := now
+				m.ArchivedAt = &t
+			}
+		} else {
+			m.ArchivedAt = nil
+		}
 		m.UpdatedAt = now
 		if m.empty() {
 			delete(s.marks, id)

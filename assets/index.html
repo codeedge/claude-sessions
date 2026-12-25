@@ -70,6 +70,8 @@
           </label>
           <button class="btn ghost" id="bulk-star" hidden>★ 收藏</button>
           <button class="btn ghost" id="bulk-unstar" hidden>☆ 取消收藏</button>
+          <button class="btn ghost" id="bulk-archive" hidden>▣ 存档</button>
+          <button class="btn ghost" id="bulk-unarchive" hidden>移出存档</button>
           <button class="btn danger" id="bulk-delete" hidden>删除所选 <span id="bulk-count"></span></button>
         </div>
       </div>
@@ -98,6 +100,13 @@
         </svg>
       </button>
       <button class="icon-btn star-btn" id="d-star" title="收藏 / 备注">☆</button>
+          <button class="icon-btn star-btn arch-btn" id="d-archive" type="button" title="存到「存档」" aria-pressed="false">
+            <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
+              <path d="M3.5 4.8h17v4h-17z" fill="none" stroke="currentColor" stroke-width="1.7"/>
+              <path d="M5 8.8h14v10.4H5z" fill="none" stroke="currentColor" stroke-width="1.7"/>
+              <path d="M9.6 12.2h4.8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+            </svg>
+          </button>
           <button class="btn ghost" id="turns-toggle" title="展开所有轮次">⊞ 展开全部</button>
           <button class="icon-btn" id="open-terminal" type="button" title="在系统终端中打开（claude --resume）">
             <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">

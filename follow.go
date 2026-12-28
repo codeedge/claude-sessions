@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"os"
 	"os/exec"
 	"regexp"
 	"strings"
@@ -75,4 +76,39 @@ func followDelete(ix *Index, marks *MarkStore, id, source, label, why string) bo
 		return false
 	}
 	return true
+}
+
+// dbStamp 是「这个 sqlite 有没有被动过」的指纹：主库 + WAL/SHM 的大小和 mtime。
+// 只 stat，不打开库，几微秒。
+func dbStamp(db string) string {
+	var b strings.Builder
+	for _, p := range []string{db, db + "-wal", db + "-shm"} {
+		if fi, err := os.Stat(p); err == nil {
+			fmt.Fprintf(&b, "%d:%d|", fi.Size(), fi.ModTime().UnixNano())
+		}
+	}
+	return b.String()
+}
+
+// watchLoop 每隔 fast 看一眼对方的数据库有没有变：
+// 变了就立刻跑一次 scan（删除基本是秒级生效），另外每 slow 兜底跑一次。
+func watchLoop(db string, stop <-chan struct{}, fast, slow time.Duration, scan func()) {
+	last := dbStamp(db)
+	lastScan := time.Now()
+	t := time.NewTicker(fast)
+	defer t.Stop()
+	for {
+		select {
+		case <-stop:
+			return
+		case <-t.C:
+			st := dbStamp(db)
+			if st == last && time.Since(lastScan) < slow {
+				continue
+			}
+			last = st
+			lastScan = time.Now()
+			scan()
+		}
+	}
 }

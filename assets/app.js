@@ -2926,10 +2926,13 @@ function goHome() {
   } else if (view === 'trash') {
     setView('list');
     loadSessions();
-  } else if (S.q || S.project || S.starOnly) {
+  } else if (S.q || S.project || S.starOnly || S.archivedOnly || S.botsOnly) {
+    // 点左上角标题 = 回到首页：清掉所有筛选（收藏 / 存档 / Orca bots / 项目 / 搜索）
     S.q = '';
     S.project = '';
     S.starOnly = false;
+    S.archivedOnly = false;
+    S.botsOnly = false;
     $('#search').value = '';
     $('#clear-search').hidden = true;
     renderProjects();

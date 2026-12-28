@@ -275,8 +275,7 @@ claude-sessions scan                 # 只扫描并打印统计
   select json_extract(payload_json,'$.nativeThreadRef.nativeId')
     from orchestration_v2_projection_provider_threads where thread_id = ?
   ```
-- 同样每 15 秒看一眼库文件有没有变（只 stat），变了立刻扫；每 30 分钟兜底一次。
-  游标在 `~/.claude-sessions/t3watch.json`
+- 一条 30 分钟一轮，游标在 `~/.claude-sessions/t3watch.json`
 - **打开开关 / 服务启动时都会先立刻补一轮**，不用等 30 分钟；只有从没跑过（游标为空）才以
   当前序号为基线、不回溯历史，之后关了再开都从游标继续——**关着那段时间 t3 删的会补上**
 - 保护：**正在跑的不删**、**已收藏的不删**、一个会话被多个线程绑定时只要还有一个活着就不删；
@@ -296,10 +295,9 @@ claude-sessions scan                 # 只扫描并打印统计
   value = {"chatId":…,"sessionIds":[…],
            "conversations":[{"provider":"claude","providerSessionId":"<Claude 会话 id>"}]}
   ```
-- **每 15 秒看一眼库里有没有被写过**（只 `stat` 主库和 WAL，几微秒），变了就立刻扫一遍墓碑 →
-  Orca 里删完几秒内就会生效；另外每 30 分钟兜底扫一次
-- 把 `provider` 是 claude 的那些会话号收进回收站；已处理过的 chatId 记在
-  `~/.claude-sessions/orca-state.json`
+- 打开后每 **30 分钟**只读扫一次墓碑，把 `provider` 是 claude 的那些会话号收进回收站；
+  已处理过的 chatId 记在 `~/.claude-sessions/orca-state.json`
+- 所以 Orca 里删完最多要等半小时这边才动；打开开关 / 服务启动时会先立刻跑一轮
 - 同样的规矩：**打开时先立刻补一轮**；只有从没跑过才把现有墓碑全部标成已处理（不回溯历史），
   之后关了再开、或者服务重启，都会把期间删掉的补上
 - 保护一样：正在跑的不删、已收藏的不删；删是进回收站

@@ -137,10 +137,18 @@ func (w *orcaWatcher) Enable() {
 	}
 
 	go func() {
-		// 先立刻看一次；之后每 15 秒看一眼库有没有被写过，变了就扫，
-		// 再每 30 分钟兜底一次
+		// 先立刻看一次，之后每 30 分钟一轮
 		w.tick()
-		watchLoop(w.db, stop, dbWatchInterval, orcaPollInterval, w.tick)
+		t := time.NewTicker(orcaPollInterval)
+		defer t.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-t.C:
+				w.tick()
+			}
+		}
 	}()
 }
 

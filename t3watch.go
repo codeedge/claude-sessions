@@ -28,11 +28,9 @@ import (
 //	orchestration_v2_projection_provider_threads.payload_json.nativeThreadRef.nativeId
 //	  = Claude 会话 id
 const (
-	// dbWatchInterval：多久看一眼对方的库有没有被写过（只是 stat，不打开）
-	dbWatchInterval = 15 * time.Second
-	t3PollInterval  = 30 * time.Minute
-	t3QueryTimeout  = 8 * time.Second
-	t3CursorName    = "t3watch.json"
+	t3PollInterval = 30 * time.Minute
+	t3QueryTimeout = 8 * time.Second
+	t3CursorName   = "t3watch.json"
 )
 
 // t3Cursor 记着处理到哪条事件，写在 ~/.claude-sessions/t3watch.json
@@ -139,10 +137,18 @@ func (w *t3Watcher) Enable() {
 	}
 
 	go func() {
-		// 先立刻看一次（服务重启后积着的删除不用等半小时），
-		// 之后每 15 秒看一眼库有没有被写过，变了就扫；再每 30 分钟兜底一次
+		// 先立刻看一次（服务重启/刚打开开关时积着的删除不用等），之后每 30 分钟一轮
 		w.tick()
-		watchLoop(w.db, stop, dbWatchInterval, t3PollInterval, w.tick)
+		t := time.NewTicker(t3PollInterval)
+		defer t.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-t.C:
+				w.tick()
+			}
+		}
 	}()
 }
 

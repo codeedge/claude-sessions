@@ -398,16 +398,17 @@ func (s *Server) handleList(w http.ResponseWriter, r *http.Request) {
 	}
 	offset, _ := strconv.Atoi(q.Get("offset"))
 	hits, total, _ := s.ix.List(ListOpts{
-		Query:   q.Get("q"),
-		Project: q.Get("project"),
-		Sort:    SortKey(q.Get("sort")),
-		Limit:   limit,
-		Offset:  offset,
-		Starred: q.Get("star") == "1",
-		Archive: q.Get("archive") == "1",
-		Tag:     q.Get("tag"),
-		Asc:     q.Get("asc") == "1",
-		Mark:    s.marks.Get,
+		Query:    q.Get("q"),
+		Project:  q.Get("project"),
+		Sort:     SortKey(q.Get("sort")),
+		Limit:    limit,
+		Offset:   offset,
+		Starred:  q.Get("star") == "1",
+		Archive:  q.Get("archive") == "1",
+		OrcaBots: q.Get("bots") == "1",
+		Tag:      q.Get("tag"),
+		Asc:      q.Get("asc") == "1",
+		Mark:     s.marks.Get,
 	})
 	if hits == nil {
 		hits = []Hit{}

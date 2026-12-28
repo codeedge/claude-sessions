@@ -608,16 +608,17 @@ const (
 // ListOpts carries list filters. Mark resolves a session's annotations; when nil
 // the list is unannotated (CLI use).
 type ListOpts struct {
-	Query   string
-	Project string
-	Sort    SortKey
-	Limit   int
-	Offset  int
-	Starred bool   // only starred sessions
-	Archive bool   // only archived sessions（默认把存档的排除在列表外）
-	Tag     string // only sessions carrying this tag
-	Asc     bool   // reverse the natural order of the chosen sort key
-	Mark    func(id string) Mark
+	Query    string
+	Project  string
+	Sort     SortKey
+	Limit    int
+	Offset   int
+	Starred  bool   // only starred sessions
+	Archive  bool   // only archived sessions（默认把存档的排除在列表外）
+	OrcaBots bool   // 只看 Orca 的机器人会话（默认把它们排除在列表外）
+	Tag      string // only sessions carrying this tag
+	Asc      bool   // reverse the natural order of the chosen sort key
+	Mark     func(id string) Mark
 }
 
 // List returns sessions matching the filters, plus the total match count.
@@ -644,6 +645,14 @@ func (ix *Index) List(opts ListOpts) ([]Hit, int, int64) {
 		var mark Mark
 		if opts.Mark != nil {
 			mark = opts.Mark(s.ID)
+		}
+		bot := ix.isOrcaBotSession(s)
+		if opts.OrcaBots {
+			if !bot {
+				continue
+			}
+		} else if bot {
+			continue // Orca 的机器人会话单独看，不混进日常列表
 		}
 		if opts.Archive {
 			if !mark.Archived {
@@ -704,6 +713,16 @@ func (ix *Index) List(opts ListOpts) ([]Hit, int, int64) {
 		hits = hits[:limit]
 	}
 	return hits, total, totalSize
+}
+
+// isOrcaBotSession 判断是不是 Orca 自己跑的多机器人会话：
+// 它们的 cwd 都在 ~/.orca/bots/<bot> 下，混在日常列表里就是噪音。
+func (ix *Index) isOrcaBotSession(s *SessionInfo) bool {
+	if s == nil {
+		return false
+	}
+	root := filepath.Join(filepath.Dir(ix.home), ".orca", "bots") + string(filepath.Separator)
+	return strings.HasPrefix(s.CWD, root) || strings.HasPrefix(s.Project, root)
 }
 
 // matchSession counts token occurrences across all searchable fields and
@@ -768,6 +787,9 @@ func (ix *Index) Projects() []ProjectStat {
 	agg := map[string]*ProjectStat{}
 	fn := ix.markSrc
 	for _, s := range ix.sessions {
+		if ix.isOrcaBotSession(s) {
+			continue
+		}
 		if fn != nil && fn(s.ID).Archived {
 			continue
 		}
@@ -828,6 +850,10 @@ func (ix *Index) Stats() Stats {
 	proj := map[string]bool{}
 	fn := ix.markSrc
 	for _, s := range ix.sessions {
+		if ix.isOrcaBotSession(s) {
+			archived++ // 机器人会话跟存档一样不计入总数
+			continue
+		}
 		if fn != nil && fn(s.ID).Archived {
 			archived++
 			continue

@@ -1329,3 +1329,10 @@ dialog .field em { font-style: normal; color: var(--fg-faint); font-size: 11px; 
 }
 .trash-tab .n { font-size: 11px; color: var(--fg-faint); font-variant-numeric: tabular-nums; }
 .trash-tab[aria-current="true"] .n { color: var(--fg-dim); }
+
+/* 顶栏的 Orca bots 开关：按下时跟收藏筛选一个观感 */
+#bots-btn[aria-current="true"] {
+  background: color-mix(in srgb, var(--branch) 16%, transparent);
+  border-color: color-mix(in srgb, var(--branch) 45%, var(--line));
+  color: var(--branch);
+}

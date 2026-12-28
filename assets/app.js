@@ -326,6 +326,7 @@ const S = {
   marks: {},
   starOnly: false,
   archivedOnly: false,
+  botsOnly: false, // 只看 Orca 机器人会话
   globalCount: null,
   booted: false,
   pointer: null,
@@ -445,6 +446,19 @@ function init() {
   $('#recent-refresh').addEventListener('click', loadRecent);
   $('#recent-list').addEventListener('click', onRecentClick);
   $('#recent-dialog').addEventListener('close', stopRecentWatch);
+  $('#bots-btn').addEventListener('click', () => {
+    S.botsOnly = !S.botsOnly;
+    if (S.botsOnly) {
+      S.starOnly = false;
+      S.archivedOnly = false;
+      S.project = '';
+      S.q = '';
+      $('#search').value = '';
+      $('#clear-search').hidden = true;
+    }
+    renderProjects();
+    loadSessions();
+  });
   $('#trash-btn').addEventListener('click', openTrash);
   $('#trash-back').addEventListener('click', () => { setView('list'); loadSessions(); });
   $('#theme-btn').addEventListener('click', toggleTheme);
@@ -961,6 +975,7 @@ async function loadSessions(opts = {}) {
     if (!S.booted || opts.fresh) params.set('fresh', '1');
     if (S.starOnly) params.set('star', '1');
     if (S.archivedOnly) params.set('archive', '1');
+    if (S.botsOnly) params.set('bots', '1');
     const res = await api('/api/sessions?' + params.toString());
     S.items = res.items || [];
     S.total = res.total || 0;
@@ -1030,9 +1045,12 @@ function renderList() {
   const summary = $('#list-summary');
   const empty = $('#empty');
 
+  const botsBtn = $('#bots-btn');
+  if (botsBtn) botsBtn.setAttribute('aria-current', String(S.botsOnly));
   const filters = [];
   if (S.starOnly) filters.push('<b>★ 收藏</b>');
   if (S.archivedOnly) filters.push('<b>▣ 存档</b>');
+  if (S.botsOnly) filters.push('<b>Orca bots</b>');
   if (S.project) filters.push(`项目 <b>${esc(projLabel(S.project))}</b>`);
   const scope = filters.length ? ' · ' + filters.join(' + ') : '';
   if (S.q) {
@@ -1304,14 +1322,17 @@ function onProjectClick(e) {
   if (btn.dataset.starFilter) {
     S.starOnly = !S.starOnly;
     S.archivedOnly = false;
+    S.botsOnly = false;
   } else if (btn.dataset.archiveFilter) {
     S.archivedOnly = !S.archivedOnly;
     S.starOnly = false;
     S.project = '';
+    S.botsOnly = false;
   } else {
     S.project = btn.dataset.project || '';
     S.starOnly = false;
     S.archivedOnly = false;
+    S.botsOnly = false;
   }
   renderProjects();
   loadSessions();

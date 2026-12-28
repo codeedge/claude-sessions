@@ -46,7 +46,7 @@ func safeSQLValue(s string) bool { return idValueRe.MatchString(s) }
 // followDelete 是 t3 / Orca 共用的删除动作：把外部应用里已经删掉的会话
 // 移进我们的回收站。跑着的、收藏的都跳过；不 rm 任何文件。
 // 第二个返回值表示「处理完了」（跳过的也算处理完，避免每轮重试）。
-func followDelete(ix *Index, marks *MarkStore, id, label, why string) bool {
+func followDelete(ix *Index, marks *MarkStore, id, source, label, why string) bool {
 	info, ok := ix.Get(id)
 	if !ok {
 		// 刚开的会话对方可能删得也快，这时我们还没扫到；增量扫一次再判断
@@ -65,7 +65,7 @@ func followDelete(ix *Index, marks *MarkStore, id, label, why string) bool {
 		log.Printf("%s: %s（%s）已收藏，跳过", label, id, info.Title)
 		return true
 	}
-	deleted, errs := ix.Delete([]string{id})
+	deleted, errs := ix.DeleteFrom([]string{id}, source)
 	if len(deleted) == 1 {
 		log.Printf("%s: %s 删了，会话 %s（%s）已移入回收站", label, why, id, info.Title)
 		return true

@@ -260,5 +260,5 @@ func (w *t3Watcher) handleThread(threadID string) {
 			return
 		}
 	}
-	followDelete(w.ix, w.marks, native, "t3 跟删", "线程 "+threadID)
+	followDelete(w.ix, w.marks, native, "t3", "t3 跟删", "线程 "+threadID)
 }

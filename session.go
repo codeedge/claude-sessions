@@ -146,10 +146,12 @@ type ShellInfo struct {
 
 // TrashEntry describes a soft-deleted session.
 type TrashEntry struct {
-	ID         string    `json:"id"`
-	Title      string    `json:"title"`
-	Project    string    `json:"project"`
-	CWD        string    `json:"cwd"`
+	ID      string `json:"id"`
+	Title   string `json:"title"`
+	Project string `json:"project"`
+	CWD     string `json:"cwd"`
+	// Source 是谁删的：""（手动）/ "t3" / "orca"，回收站按它分标签
+	Source     string    `json:"source,omitempty"`
 	DeletedAt  time.Time `json:"deletedAt"`
 	Size       int64     `json:"size"`
 	WasRunning bool      `json:"wasRunning"`

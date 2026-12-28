@@ -1112,6 +1112,12 @@ func (ix *Index) trashDir() string { return filepath.Join(ix.app, "trash") }
 // Delete soft-deletes sessions by moving their jsonl and companion directory
 // into the trash. Nothing is ever removed from disk immediately.
 func (ix *Index) Delete(ids []string) ([]string, map[string]string) {
+	return ix.DeleteFrom(ids, "")
+}
+
+// DeleteFrom 跟 Delete 一样，只是记下是谁删的（"" 手动 / "t3" / "orca"），
+// 回收站里按这个分标签。
+func (ix *Index) DeleteFrom(ids []string, source string) ([]string, map[string]string) {
 	var deleted []string
 	errs := map[string]string{}
 	for _, id := range ids {
@@ -1120,7 +1126,7 @@ func (ix *Index) Delete(ids []string) ([]string, map[string]string) {
 			errs[id] = "会话不存在"
 			continue
 		}
-		if err := ix.moveToTrash(info); err != nil {
+		if err := ix.moveToTrash(info, source); err != nil {
 			errs[id] = err.Error()
 			continue
 		}
@@ -1135,7 +1141,7 @@ func (ix *Index) Delete(ids []string) ([]string, map[string]string) {
 	return deleted, errs
 }
 
-func (ix *Index) moveToTrash(info *SessionInfo) error {
+func (ix *Index) moveToTrash(info *SessionInfo, source string) error {
 	dest := filepath.Join(ix.trashDir(), info.ID)
 	if err := os.MkdirAll(dest, 0o755); err != nil {
 		return err
@@ -1144,6 +1150,7 @@ func (ix *Index) moveToTrash(info *SessionInfo) error {
 	dir := filepath.Join(filepath.Dir(info.Path), info.ID)
 	entry := TrashEntry{
 		ID:         info.ID,
+		Source:     source,
 		Title:      info.Title,
 		Project:    info.Project,
 		CWD:        info.CWD,

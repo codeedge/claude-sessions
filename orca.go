@@ -241,7 +241,7 @@ func (w *orcaWatcher) handle(t orcaTombstone) {
 			if !isClaudeProvider(c.Provider) || c.ProviderSessionID == "" {
 				continue
 			}
-			if !followDelete(w.ix, w.marks, c.ProviderSessionID, "orca 跟删", "聊天 "+t.ChatID) {
+			if !followDelete(w.ix, w.marks, c.ProviderSessionID, "orca", "orca 跟删", "聊天 "+t.ChatID) {
 				handled = false // 还在跑，下一轮再处理
 				continue
 			}

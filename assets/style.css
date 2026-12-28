@@ -1309,3 +1309,23 @@ dialog .field em { font-style: normal; color: var(--fg-faint); font-size: 11px; 
   /* 窄屏标题优先，元信息让位 */
   .recent-meta { display: none; }
 }
+
+/* 回收站标签：手动 / t3 code / Orca */
+.trash-tabs {
+  display: flex; align-items: center; gap: 4px;
+  padding: 10px 20px 8px;
+  border-bottom: 1px solid var(--line-soft);
+}
+.trash-tab {
+  border: 1px solid transparent; background: transparent; color: var(--fg-dim);
+  padding: 5px 11px; border-radius: 8px; cursor: pointer;
+  font: inherit; font-size: 12.5px;
+  display: inline-flex; align-items: center; gap: 6px;
+  transition: background .12s, color .12s;
+}
+.trash-tab:hover { background: var(--bg-2); color: var(--fg); }
+.trash-tab[aria-current="true"] {
+  background: var(--bg-3); color: var(--fg); border-color: var(--line);
+}
+.trash-tab .n { font-size: 11px; color: var(--fg-faint); font-variant-numeric: tabular-nums; }
+.trash-tab[aria-current="true"] .n { color: var(--fg-dim); }

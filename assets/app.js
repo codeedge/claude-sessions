@@ -349,6 +349,7 @@ const S = {
 
   trashItems: [],
   trashSelected: new Set(),
+  trashTab: '', // 回收站标签：'' 手动 / 't3' / 'orca'
 };
 
 // 旁注（/btw）：答案只显示在这里，不写进会话，刷新就没了
@@ -573,7 +574,14 @@ function init() {
   $('#trash-list').addEventListener('change', onTrashCheck);
   $('#trash-all').addEventListener('change', (e) => {
     S.trashSelected.clear();
-    if (e.target.checked) S.trashItems.forEach((t) => S.trashSelected.add(t.id));
+    if (e.target.checked) trashItemsIn(S.trashTab).forEach((t) => S.trashSelected.add(t.id));
+    renderTrash();
+  });
+  $('#trash-tabs').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-trash-tab]');
+    if (!btn) return;
+    S.trashTab = btn.dataset.trashTab || '';
+    S.trashSelected.clear();
     renderTrash();
   });
   $('#trash-restore').addEventListener('click', () => {
@@ -588,11 +596,13 @@ function init() {
       `${ids.length} 个会话（${fmtBytes(size)}）将被永久删除，无法恢复。`, '永久删除');
   });
   $('#trash-empty').addEventListener('click', () => {
-    const ids = S.trashItems.map((t) => t.id);
+    const items = trashItemsIn(S.trashTab);
+    const ids = items.map((t) => t.id);
     if (!ids.length) return;
-    const size = S.trashItems.reduce((a, t) => a + (t.size || 0), 0);
-    purgeIDs(ids, '清空回收站',
-      `回收站里 ${ids.length} 个会话（${fmtBytes(size)}）将被永久删除，无法恢复。`, '全部删除');
+    const size = items.reduce((a, t) => a + (t.size || 0), 0);
+    const label = (TRASH_TABS.find(([k]) => k === S.trashTab) || ['', '手动删除'])[1];
+    purgeIDs(ids, '清空这个标签',
+      `「${label}」里 ${ids.length} 个会话（${fmtBytes(size)}）将被永久删除，无法恢复。`, '全部删除');
   });
   $('#conv').addEventListener('click', onConvClick);
   $('#outline-list').addEventListener('click', onOutlineClick);
@@ -2706,18 +2716,35 @@ async function openTrash() {
   }
 }
 
+const TRASH_TABS = [['', '手动删除'], ['t3', 't3 code 删除'], ['orca', 'Orca 删除']];
+
+function trashItemsIn(tab) {
+  return S.trashItems.filter((t) => (t.source || '') === tab);
+}
+
 function renderTrash() {
-  const total = S.trashItems.reduce((a, t) => a + (t.size || 0), 0);
-  $('#trash-summary').innerHTML = `<b>${S.trashItems.length}</b> 个已删除会话 · ${fmtBytes(total)} · 可恢复或彻底删除`;
+  const items = trashItemsIn(S.trashTab);
+  const total = items.reduce((a, t) => a + (t.size || 0), 0);
+  $('#trash-summary').innerHTML = `<b>${items.length}</b> 个已删除会话 · ${fmtBytes(total)} · 可恢复或彻底删除`;
+
+  // 每个标签的数量
+  for (const [tab] of TRASH_TABS) {
+    const el = document.querySelector(`#trash-tabs [data-tab-n="${tab}"]`);
+    if (el) el.textContent = String(trashItemsIn(tab).length);
+  }
+  for (const btn of document.querySelectorAll('#trash-tabs [data-trash-tab]')) {
+    btn.setAttribute('aria-current', String(btn.dataset.trashTab === S.trashTab));
+  }
 
   const box = $('#trash-list');
-  if (!S.trashItems.length) {
-    box.innerHTML = '<div class="empty"><h3>回收站是空的</h3><div>被删除的会话会先放在这里，随时可以恢复</div></div>';
+  if (!items.length) {
+    const what = S.trashTab === 't3' ? 't3 code 里删掉的' : S.trashTab === 'orca' ? 'Orca 里删掉的' : '手动删掉的';
+    box.innerHTML = `<div class="empty"><h3>这里还没有${what}会话</h3><div>被删除的会话会先放在这里，随时可以恢复</div></div>`;
     updateTrashBar();
     return;
   }
 
-  box.innerHTML = S.trashItems.map((t) => {
+  box.innerHTML = items.map((t) => {
     const sel = S.trashSelected.has(t.id);
     return `<div class="row trash-row${sel ? ' selected' : ''}" data-trash-id="${esc(t.id)}">
     <div class="chk-cell">
@@ -2738,8 +2765,9 @@ function renderTrash() {
 }
 
 function updateTrashBar() {
+  const visible = trashItemsIn(S.trashTab);
   const n = S.trashSelected.size;
-  const total = S.trashItems.length;
+  const total = visible.length;
   $('#trash-all-wrap').hidden = total === 0;
   const all = $('#trash-all');
   all.checked = total > 0 && n === total;
@@ -2750,7 +2778,7 @@ function updateTrashBar() {
   $('#trash-restore').textContent = `恢复所选 (${n})`;
   $('#trash-purge').textContent = `彻底删除 (${n})`;
   $('#trash-empty').disabled = total === 0;
-  $('#trash-empty').textContent = total ? `清空回收站 (${total})` : '清空回收站';
+  $('#trash-empty').textContent = total ? `清空这个标签 (${total})` : '清空这个标签';
 }
 
 function onTrashCheck(e) {

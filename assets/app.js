@@ -839,6 +839,7 @@ function hoverCardHTML(item, data) {
     <div class="hc-body">${body}</div>
     <div class="hc-actions">
       <button class="btn" type="button" data-hc-open="${esc(item.id)}">打开会话</button>
+      <button class="btn ghost" type="button" data-hc-resume="${esc(item.id)}" title="复制 cd <目录> && claude --resume <id>，不用打开大会话">复制 resume</button>
       <button class="btn ghost" type="button" data-hc-note="${esc(item.id)}" title="只写备注，不影响收藏">备注</button>
       <button class="btn ghost" type="button" data-hc-arch="${esc(item.id)}" title="收进「存档」，不删除">${archived ? '移出存档' : '存档'}</button>
       <button class="btn danger" type="button" data-hc-del="${esc(item.id)}" ${starred ? 'disabled title="已收藏，取消收藏后才能删除"' : ''}>删除</button>
@@ -887,6 +888,12 @@ function onHoverCardClick(e) {
   if (noteBtn) {
     hideHoverCard();
     openNoteDialog(noteBtn.dataset.hcNote);
+    return;
+  }
+  const resumeBtn = e.target.closest('[data-hc-resume]');
+  if (resumeBtn) {
+    const item = S.items.find((i) => i.id === resumeBtn.dataset.hcResume) || {};
+    copyText(resumeCmdFor(resumeBtn.dataset.hcResume, item.cwd, item.project));
     return;
   }
   const archBtn = e.target.closest('[data-hc-arch]');
@@ -2541,14 +2548,7 @@ async function jumpNextHit() {
   $('#conv-search-count').textContent = `${S.convHitIdx + 1}/${S.convHits.length} 轮`;
 }
 
-function resumeCmd() {
-  const d = S.detail;
-  if (!d) return '';
-  return `cd ${d.cwd || d.project} && claude --resume ${d.id}`;
-}
-
-async function copyResume() {
-  const cmd = resumeCmd();
+async function copyText(cmd) {
   if (!cmd) return;
   try {
     await navigator.clipboard.writeText(cmd);
@@ -2556,6 +2556,22 @@ async function copyResume() {
   } catch {
     toast('复制失败，命令: ' + cmd, true);
   }
+}
+
+// 继续对话的命令：有目录就带上 cd，没有就只给 claude --resume
+function resumeCmdFor(id, cwd, project) {
+  const dir = cwd || project || '';
+  return dir ? `cd ${dir} && claude --resume ${id}` : `claude --resume ${id}`;
+}
+
+function resumeCmd() {
+  const d = S.detail;
+  if (!d) return '';
+  return resumeCmdFor(d.id, d.cwd, d.project);
+}
+
+async function copyResume() {
+  await copyText(resumeCmd());
 }
 
 function exportMd() {

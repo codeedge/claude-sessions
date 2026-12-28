@@ -809,7 +809,7 @@ body.jump-inside .outline { padding-right: 54px; }
 }
 .hc-actions {
   flex: 0 0 auto;
-  display: flex; gap: 8px; align-items: center;
+  display: flex; flex-wrap: wrap; gap: 8px; row-gap: 6px; align-items: center;
   margin-top: 11px; padding-top: 10px; border-top: 1px solid var(--line-soft);
 }
 .hc-actions .btn { padding: 5px 11px; font-size: 12.5px; }

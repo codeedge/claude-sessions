@@ -306,7 +306,7 @@ const CHAT = {
 };
 
 // 服务端下发的默认选项（模型/强度/权限）
-const DEFAULTS = { model: '', effort: '', permissionMode: '', cli: {}, overrides: {}, root: false, t3Sync: false, t3Available: false };
+const DEFAULTS = { model: '', effort: '', permissionMode: '', cli: {}, overrides: {}, root: false, t3Sync: false, t3Available: false, orcaSync: false, orcaAvailable: false };
 
 const EFFORT_LEVELS = [
   ['', '默认强度'], ['low', '低'], ['medium', '中'], ['high', '高'], ['xhigh', '很高'], ['max', '最高'],
@@ -3263,6 +3263,8 @@ async function loadSettings() {
     DEFAULTS.root = !!r.root;
     DEFAULTS.t3Sync = !!r.t3Sync;
     DEFAULTS.t3Available = !!r.t3Available;
+    DEFAULTS.orcaSync = !!r.orcaSync;
+    DEFAULTS.orcaAvailable = !!r.orcaAvailable;
     applyDefaultsToComposer();
   } catch {}
 }
@@ -3288,6 +3290,11 @@ function initSettings() {
     $('#set-t3-hint').textContent = DEFAULTS.t3Available
       ? 't3 里删线程时，把对应的 Claude 会话移进回收站'
       : '本机没找到 t3 code 的数据库（~/.t3/userdata/statev2.sqlite），无法开启';
+    $('#set-orca-sync').checked = !!DEFAULTS.orcaSync;
+    $('#set-orca-sync').disabled = !DEFAULTS.orcaAvailable;
+    $('#set-orca-hint').textContent = DEFAULTS.orcaAvailable
+      ? 'Orca 里删聊天时，把对应的 Claude 会话移进回收站'
+      : '本机没找到 Orca 的数据库（~/.orca/agent-session-domain.db），无法开启';
 
     const rawM = DEFAULTS.cliRaw.model;
     const shownM = DEFAULTS.cli.model;
@@ -3320,6 +3327,7 @@ function initSettings() {
           effort: $('#set-effort').value,
           permissionMode: $('#set-mode').value,
           t3Sync: $('#set-t3-sync').checked,
+          orcaSync: $('#set-orca-sync').checked,
         }),
       });
       dlg.close('saved');

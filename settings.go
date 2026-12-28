@@ -28,16 +28,19 @@ type settingsResponse struct {
 	Overrides chatDefaults `json:"overrides"`
 	// 以 root 跑时 Claude Code 不允许 bypassPermissions，前端据此禁用那一项
 	Root bool `json:"root,omitempty"`
-	// 是否跟着 t3 code 一起删会话（默认关）
-	T3Sync bool `json:"t3Sync"`
-	// 本机有没有可用的 t3 库；没有就把开关置灰
-	T3Available bool `json:"t3Available"`
+	// 是否跟着 t3 code / Orca 一起删会话（都默认关）
+	T3Sync   bool `json:"t3Sync"`
+	OrcaSync bool `json:"orcaSync"`
+	// 本机有没有可用的库；没有就把对应开关置灰
+	T3Available   bool `json:"t3Available"`
+	OrcaAvailable bool `json:"orcaAvailable"`
 }
 
 // settingsData 是真正落盘的内容：聊天默认值 + 几个开关
 type settingsData struct {
 	chatDefaults
-	T3Sync bool `json:"t3Sync,omitempty"`
+	T3Sync   bool `json:"t3Sync,omitempty"`
+	OrcaSync bool `json:"orcaSync,omitempty"`
 }
 
 type settingsStore struct {
@@ -141,14 +144,17 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, 200, settingsResponse{
 		chatDefaults: eff, CLI: cli, CLIRaw: raw, Overrides: ov.chatDefaults,
-		Root: os.Geteuid() == 0, T3Sync: ov.T3Sync, T3Available: s.t3 != nil && s.t3.available(),
+		Root:   os.Geteuid() == 0,
+		T3Sync: ov.T3Sync, T3Available: s.t3 != nil && s.t3.available(),
+		OrcaSync: ov.OrcaSync, OrcaAvailable: s.orca != nil && s.orca.available(),
 	})
 }
 
 func (s *Server) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		chatDefaults
-		T3Sync *bool `json:"t3Sync"`
+		T3Sync   *bool `json:"t3Sync"`
+		OrcaSync *bool `json:"orcaSync"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 8<<10)).Decode(&req); err != nil {
 		writeErr(w, 400, "请求体解析失败")
@@ -162,12 +168,20 @@ func (s *Server) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "以 root 运行时不支持「跳过全部权限」，请选「自动接受编辑」")
 		return
 	}
-	next := settingsData{chatDefaults: req.chatDefaults, T3Sync: s.settings.load().T3Sync}
+	cur := s.settings.load()
+	next := settingsData{chatDefaults: req.chatDefaults, T3Sync: cur.T3Sync, OrcaSync: cur.OrcaSync}
 	if req.T3Sync != nil {
 		next.T3Sync = *req.T3Sync
 	}
+	if req.OrcaSync != nil {
+		next.OrcaSync = *req.OrcaSync
+	}
 	if next.T3Sync && (s.t3 == nil || !s.t3.available()) {
 		writeErr(w, 400, "没找到 t3 code 的数据库（~/.t3/userdata/statev2.sqlite）或 sqlite3，无法开启")
+		return
+	}
+	if next.OrcaSync && (s.orca == nil || !s.orca.available()) {
+		writeErr(w, 400, "没找到 Orca 的数据库（~/.orca/agent-session-domain.db）或 sqlite3，无法开启")
 		return
 	}
 	if err := s.settings.save(next); err != nil {
@@ -179,6 +193,13 @@ func (s *Server) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 			s.t3.Enable()
 		} else {
 			s.t3.Disable()
+		}
+	}
+	if s.orca != nil {
+		if next.OrcaSync {
+			s.orca.Enable()
+		} else {
+			s.orca.Disable()
 		}
 	}
 	writeJSON(w, 200, map[string]any{"ok": true})

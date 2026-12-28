@@ -1,16 +1,12 @@
 package main
 
 import (
-	"bytes"
-	"context"
 	"encoding/json"
 	"fmt"
 	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -177,7 +173,7 @@ func (w *t3Watcher) baseline() bool {
 	var rows []struct {
 		Seq int64 `json:"seq"`
 	}
-	if err := w.query(`select coalesce(max(sequence), 0) as seq from orchestration_events;`, &rows); err != nil {
+	if err := sqliteQueryJSON(w.db, `select coalesce(max(sequence), 0) as seq from orchestration_events;`, &rows); err != nil {
 		log.Printf("t3 跟删: 读取事件序号失败，先不启用: %v", err)
 		return false
 	}
@@ -199,7 +195,7 @@ func (w *t3Watcher) tick() {
 		from orchestration_events
 		where sequence > %d and event_type = 'thread.deleted'
 		order by sequence limit 200;`, seq)
-	if err := w.query(q, &rows); err != nil {
+	if err := sqliteQueryJSON(w.db, q, &rows); err != nil {
 		// 库被锁 / t3 正在升级之类，下一轮再试，不要刷屏
 		return
 	}
@@ -208,7 +204,7 @@ func (w *t3Watcher) tick() {
 		var maxRows []struct {
 			Seq int64 `json:"seq"`
 		}
-		if err := w.query(`select coalesce(max(sequence), 0) as seq from orchestration_events;`, &maxRows); err == nil &&
+		if err := sqliteQueryJSON(w.db, `select coalesce(max(sequence), 0) as seq from orchestration_events;`, &maxRows); err == nil &&
 			len(maxRows) == 1 && maxRows[0].Seq < w.seq.Load() {
 			w.saveCursor(maxRows[0].Seq)
 			log.Printf("t3 跟删: 事件序号回退（数据库被重建？），重新基线到 %d", maxRows[0].Seq)
@@ -242,7 +238,7 @@ func (w *t3Watcher) handleThread(threadID string) {
 			select json_extract(p2.payload_json, '$.nativeThreadRef.nativeId')
 			from orchestration_v2_projection_provider_threads p2 where p2.thread_id = '%s'
 		  ));`, threadID, threadID)
-	if err := w.query(q, &props); err != nil {
+	if err := sqliteQueryJSON(w.db, q, &props); err != nil {
 		log.Printf("t3 跟删: 查线程 %s 的会话失败: %v", threadID, err)
 		return
 	}
@@ -264,59 +260,5 @@ func (w *t3Watcher) handleThread(threadID string) {
 			return
 		}
 	}
-	w.deleteSession(native, threadID)
+	followDelete(w.ix, w.marks, native, "t3 跟删", "线程 "+threadID)
 }
-
-func (w *t3Watcher) deleteSession(id, threadID string) {
-	info, ok := w.ix.Get(id)
-	if !ok {
-		// 刚开的会话 t3 里删得也快，这时我们可能还没扫到它；增量扫一次再判断
-		w.ix.MaybeRescan(0)
-		info, ok = w.ix.Get(id)
-	}
-	if !ok {
-		log.Printf("t3 跟删: 会话 %s 不在索引里（已经删过 / 不在本机），跳过", id)
-		return
-	}
-	if info.Running || w.ix.isRunning(id) {
-		log.Printf("t3 跟删: %s（%s）还在运行，跳过", id, info.Title)
-		return
-	}
-	if w.marks.Get(id).Starred {
-		log.Printf("t3 跟删: %s（%s）已收藏，跳过", id, info.Title)
-		return
-	}
-	deleted, errs := w.ix.Delete([]string{id})
-	if len(deleted) == 1 {
-		log.Printf("t3 跟删: 线程 %s 删了，会话 %s（%s）已移入回收站", threadID, id, info.Title)
-	} else if msg, bad := errs[id]; bad {
-		log.Printf("t3 跟删: 会话 %s 删除失败: %s", id, msg)
-	}
-}
-
-// query 用 sqlite3 只读查询，返回 JSON 数组（sqlite3 >= 3.33 的 -json）。
-// 不开事务、不加锁，t3 正在写也不受影响。
-func (w *t3Watcher) query(sql string, dst any) error {
-	ctx, cancel := context.WithTimeout(context.Background(), t3QueryTimeout)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "sqlite3", "-readonly", "-json", w.db, sql)
-	var out, errBuf bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &errBuf
-	if err := cmd.Run(); err != nil {
-		msg := strings.TrimSpace(errBuf.String())
-		if msg == "" {
-			msg = err.Error()
-		}
-		return fmt.Errorf("%s", msg)
-	}
-	body := bytes.TrimSpace(out.Bytes())
-	if len(body) == 0 {
-		return nil
-	}
-	return json.Unmarshal(body, dst)
-}
-
-// safeSQLValue 挡住拼接 SQL 时可能带进来的引号（id 只允许 uuid / 冒号 / 短横线）
-var t3IDRe = regexp.MustCompile(`^[A-Za-z0-9_.:-]{1,120}$`)
-
-func safeSQLValue(s string) bool { return t3IDRe.MatchString(s) }

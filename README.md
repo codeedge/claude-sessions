@@ -282,6 +282,21 @@ claude-sessions scan                 # 只扫描并打印统计
 - 日志：`journalctl -u claude-sessions | grep "t3 跟删"`
 - 注意回收站不会自动过期，跟删多了记得偶尔清一下
 
+**Orca 跟删（设置里的开关，默认关）**
+- 跟 t3 那套逻辑一样，只是数据源不同：设置 →「同步 Orca 的删除」
+- Orca 删聊天时会把记录从 `agent-session-records` 删掉，并在
+  `~/.orca/agent-session-domain.db` 的 `agent_session_store_meta` 里留一条墓碑：
+  ```
+  key   = chat.deleted:<chatId>
+  value = {"chatId":…,"sessionIds":[…],
+           "conversations":[{"provider":"claude","providerSessionId":"<Claude 会话 id>"}]}
+  ```
+- 打开后每 30 分钟只读扫一次墓碑，把 `provider` 是 claude 的那些会话号收进回收站；
+  已处理过的 chatId 记在 `~/.claude-sessions/orca-state.json`
+- 同样的规矩：**打开时先立刻补一轮**；只有从没跑过才把现有墓碑全部标成已处理（不回溯历史），
+  之后关了再开、或者服务重启，都会把期间删掉的补上
+- 保护一样：正在跑的不删、已收藏的不删；删是进回收站
+
 ## 收藏数据存在哪
 
 `~/.claude-sessions/marks.json`，以 sessionId 为键，独立于 Claude Code：
@@ -386,6 +401,8 @@ server.go    HTTP 路由、Markdown 导出、静态资源（go:embed）
 proc.go      进程存活检测
 recent.go    「最近会话」记录：跟着进程状态更新、按 1 小时淘汰、落盘到 recent.json
 t3watch.go   t3 code 跟删：只读它的 sqlite 删除日志，把对应会话收进回收站
+orca.go      Orca 跟删：扫它 agent_session_store_meta 里的 chat.deleted 墓碑
+follow.go    「跟删」共用：只读查 sqlite + 收进回收站（跑着/收藏的跳过）
 assets/      前端（index.html / app.js / style.css，无构建步骤）
 ```
 

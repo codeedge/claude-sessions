@@ -426,8 +426,7 @@ function init() {
   for (const id of ['#new-dialog', '#perm-dialog', '#fav-dialog', '#rename-dialog', '#confirm-dialog', '#settings-dialog', '#recent-dialog']) {
     enableBackdropClose($(id));
   }
-  loadSettings().then(syncNowAvailability);
-  syncNowAvailability();
+  loadSettings().then(syncOnLoad);
 
   $('#search').addEventListener('input', debounce(onSearchInput, 160));
   $('#clear-search').addEventListener('click', () => {
@@ -442,7 +441,6 @@ function init() {
   });
   $('#sort-dir').addEventListener('click', toggleSortDir);
   $('#rescan').addEventListener('click', rescan);
-  $('#sync-now-btn').addEventListener('click', syncNow);
   $('#recent-btn').addEventListener('click', openRecent);
   $('#recent-close').addEventListener('click', () => $('#recent-dialog').close());
   $('#recent-refresh').addEventListener('click', loadRecent);
@@ -2739,41 +2737,25 @@ function onRecentClick(e) {
   }
 }
 
-// 顶栏「立即同步」：立刻跑一轮 t3 / Orca 的跟删（只跑设置里开着的）
-async function syncNow() {
-  const btn = $('#sync-now-btn');
-  if (btn.disabled) return;
-  btn.disabled = true;
-  const old = btn.textContent;
-  btn.textContent = '同步中…';
+// 每次刷新页面顺手跑一轮 t3 / Orca 的跟删（只跑设置里开着的）。
+// 实测两个都跑一遍 10~40ms，比页面本身还快，不用单独给个按钮。
+async function syncOnLoad() {
+  if (!(DEFAULTS.t3Sync || DEFAULTS.orcaSync)) return;
   try {
     const res = await api('/api/sync-now', { method: 'POST' });
+    const n = (res.t3 || 0) + (res.orca || 0);
+    if (!n) return;
     const bits = [];
     if (res.t3) bits.push(`t3 code ${res.t3} 个`);
     if (res.orca) bits.push(`Orca ${res.orca} 个`);
-    if (bits.length) {
-      toast(`已同步：${bits.join('、')}移入回收站`);
-      await Promise.all([loadSessions(), loadStats(), loadProjects()]);
-    } else {
-      toast('没有新的删除');
-    }
-  } catch (err) {
-    toast(err.message, true);
-  } finally {
-    btn.textContent = old;
-    syncNowAvailability();
+    toast(`同步完成：${bits.join('、')}已移入回收站`);
+    // 别把人从详情页/session 深链里踢回列表
+    const jobs = [loadStats(), loadProjects()];
+    if (document.body.dataset.view === 'list') jobs.push(loadSessions());
+    await Promise.all(jobs);
+  } catch {
+    /* 没开、或者库暂时读不了：静默，不打扰刷新 */
   }
-}
-
-// 两个跟删都没开时，按钮置灰
-function syncNowAvailability() {
-  const btn = $('#sync-now-btn');
-  if (!btn) return;
-  const on = !!(DEFAULTS.t3Sync || DEFAULTS.orcaSync);
-  btn.disabled = !on;
-  btn.title = on
-    ? '立刻检查一次 t3 code / Orca 的删除'
-    : '设置里没开「同步 t3 code 的删除」/「同步 Orca 的删除」';
 }
 
 /* ----------------------------------------------------------------- trash */
@@ -3373,7 +3355,6 @@ async function loadSettings() {
     DEFAULTS.orcaSync = !!r.orcaSync;
     DEFAULTS.orcaAvailable = !!r.orcaAvailable;
     DEFAULTS.syncMinutes = Number(r.syncMinutes) || 30;
-    syncNowAvailability();
     applyDefaultsToComposer();
   } catch {}
 }

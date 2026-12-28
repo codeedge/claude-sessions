@@ -109,7 +109,7 @@ func (w *t3Watcher) saveCursor(seq int64) {
 // Enable 打开跟删：先把积着的删除补一轮，之后每 30 分钟看一次。
 // 只有「从没跑过」（游标为 0）才以当前序号为基线，不回溯历史；
 // 之后无论是服务重启还是在设置里关了又开，都从游标继续——关着那段时间删的会补上。
-func (w *t3Watcher) Enable() {
+func (w *t3Watcher) Enable(interval time.Duration) {
 	w.mu.Lock()
 	if w.running {
 		w.mu.Unlock()
@@ -125,21 +125,24 @@ func (w *t3Watcher) Enable() {
 	w.running = true
 	w.mu.Unlock()
 
+	if interval <= 0 {
+		interval = t3PollInterval
+	}
 	fresh := w.seq.Load() == 0
 	if fresh && !w.baseline() {
 		w.Disable()
 		return
 	}
 	if fresh {
-		log.Printf("t3 跟删: 已启用（数据库 %s），从事件序号 %d 起生效，之前的删除不处理", w.db, w.seq.Load())
+		log.Printf("t3 跟删: 已启用（数据库 %s），从事件序号 %d 起生效，之前的删除不处理；每 %s一轮", w.db, w.seq.Load(), fmtInterval(interval))
 	} else {
-		log.Printf("t3 跟删: 已启用（数据库 %s），从事件序号 %d 继续，关着期间的删除会补上", w.db, w.seq.Load())
+		log.Printf("t3 跟删: 已启用（数据库 %s），从事件序号 %d 继续，关着期间的删除会补上；每 %s一轮", w.db, w.seq.Load(), fmtInterval(interval))
 	}
 
 	go func() {
 		// 先立刻看一次（服务重启/刚打开开关时积着的删除不用等），之后每 30 分钟一轮
 		w.tick()
-		t := time.NewTicker(t3PollInterval)
+		t := time.NewTicker(interval)
 		defer t.Stop()
 		for {
 			select {
@@ -150,6 +153,13 @@ func (w *t3Watcher) Enable() {
 			}
 		}
 	}()
+}
+
+// Running 表示轮询是不是开着
+func (w *t3Watcher) Running() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.running
 }
 
 // Disable 关掉跟删（设置里取消勾选）

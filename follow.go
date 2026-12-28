@@ -76,3 +76,14 @@ func followDelete(ix *Index, marks *MarkStore, id, source, label, why string) bo
 	}
 	return true
 }
+
+// fmtInterval 把间隔写成人话："30 分钟" / "1 小时"
+func fmtInterval(d time.Duration) string {
+	if d >= time.Hour && d%time.Hour == 0 {
+		return fmt.Sprintf("%d 小时", int(d/time.Hour))
+	}
+	if d >= time.Minute {
+		return fmt.Sprintf("%d 分钟", int(d/time.Minute))
+	}
+	return fmt.Sprintf("%d 秒", int(d/time.Second))
+}

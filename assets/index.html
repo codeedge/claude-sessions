@@ -270,6 +270,11 @@
     <span>同步 Orca 的删除<em id="set-orca-hint">Orca 里删聊天时，把对应的 Claude 会话移进回收站</em></span>
   </label>
 
+  <label class="field" id="set-sync-row">
+    <span>跟删检查间隔（分钟）<em id="set-sync-hint">上面两项都用这个间隔，默认 30</em></span>
+    <input id="set-sync-min" type="number" min="1" max="1440" step="1" inputmode="numeric" placeholder="30">
+  </label>
+
   <div class="dlg-actions">
     <button class="btn ghost" id="set-reset">恢复跟随 CLI</button>
     <span style="flex:1"></span>

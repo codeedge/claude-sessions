@@ -264,6 +264,8 @@ claude-sessions scan                 # 只扫描并打印统计
 **t3 code 跟删（设置里的开关，默认关）**
 - **开关位置**：设置 →「同步 t3 code 的删除」。默认**关闭**，打开后立即生效，关掉立即停止；
   本机找不到 t3 的库或 `sqlite3` 时这一项是置灰的
+- **检查间隔可配**：设置里「跟删检查间隔（分钟）」，默认 30，范围 1~1440，两个跟删共用；
+  改完保存会立刻按新间隔重跑一轮（不用重启服务）
 - t3 code 删线程只是**软删除**：它只在自己的 `~/.t3/userdata/statev2.sqlite` 里标
   `deleted`，`~/.claude/projects` 里的会话一个字节都不动，于是这边会剩一堆「已经没有线程的会话」
 - 打开后本程序每 30 分钟只读看一眼它的删除日志（`sqlite3 -readonly`），把对应的会话**收进回收站**：
@@ -275,7 +277,7 @@ claude-sessions scan                 # 只扫描并打印统计
   select json_extract(payload_json,'$.nativeThreadRef.nativeId')
     from orchestration_v2_projection_provider_threads where thread_id = ?
   ```
-- 一条 30 分钟一轮，游标在 `~/.claude-sessions/t3watch.json`
+- 按设置里的间隔轮询（默认 30 分钟），游标在 `~/.claude-sessions/t3watch.json`
 - **打开开关 / 服务启动时都会先立刻补一轮**，不用等 30 分钟；只有从没跑过（游标为空）才以
   当前序号为基线、不回溯历史，之后关了再开都从游标继续——**关着那段时间 t3 删的会补上**
 - 保护：**正在跑的不删**、**已收藏的不删**、一个会话被多个线程绑定时只要还有一个活着就不删；
@@ -295,9 +297,9 @@ claude-sessions scan                 # 只扫描并打印统计
   value = {"chatId":…,"sessionIds":[…],
            "conversations":[{"provider":"claude","providerSessionId":"<Claude 会话 id>"}]}
   ```
-- 打开后每 **30 分钟**只读扫一次墓碑，把 `provider` 是 claude 的那些会话号收进回收站；
-  已处理过的 chatId 记在 `~/.claude-sessions/orca-state.json`
-- 所以 Orca 里删完最多要等半小时这边才动；打开开关 / 服务启动时会先立刻跑一轮
+- 打开后按**设置里的间隔**（默认 30 分钟）只读扫一次墓碑，把 `provider` 是 claude 的
+  那些会话号收进回收站；已处理过的 chatId 记在 `~/.claude-sessions/orca-state.json`
+- 所以 Orca 里删完最多要等一个间隔这边才动；打开开关 / 服务启动时会先立刻跑一轮
 - 同样的规矩：**打开时先立刻补一轮**；只有从没跑过才把现有墓碑全部标成已处理（不回溯历史），
   之后关了再开、或者服务重启，都会把期间删掉的补上
 - 保护一样：正在跑的不删、已收藏的不删；删是进回收站

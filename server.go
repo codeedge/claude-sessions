@@ -32,6 +32,8 @@ type Server struct {
 	recent   *recentTracker
 	t3       *t3Watcher
 	orca     *orcaWatcher
+	// 跟删当前生效的检查间隔，存下来判断「设置里改了间隔没有」
+	appliedInterval time.Duration
 }
 
 func NewServer(ix *Index, marks *MarkStore, addr, stateDir string) *Server {
@@ -49,11 +51,12 @@ func NewServer(ix *Index, marks *MarkStore, addr, stateDir string) *Server {
 	s.t3 = newT3Watcher(stateDir, ix, marks)
 	s.orca = newOrcaWatcher(stateDir, ix, marks)
 	conf := s.settings.load()
+	s.appliedInterval = conf.syncInterval()
 	if s.t3 != nil && conf.T3Sync {
-		s.t3.Enable()
+		s.t3.Enable(s.appliedInterval)
 	}
 	if s.orca != nil && conf.OrcaSync {
-		s.orca.Enable()
+		s.orca.Enable(s.appliedInterval)
 	}
 	s.routes()
 	return s

@@ -306,7 +306,7 @@ const CHAT = {
 };
 
 // 服务端下发的默认选项（模型/强度/权限）
-const DEFAULTS = { model: '', effort: '', permissionMode: '', cli: {}, overrides: {}, root: false, t3Sync: false, t3Available: false, orcaSync: false, orcaAvailable: false };
+const DEFAULTS = { model: '', effort: '', permissionMode: '', cli: {}, overrides: {}, root: false, t3Sync: false, t3Available: false, orcaSync: false, orcaAvailable: false, syncMinutes: 30 };
 
 const EFFORT_LEVELS = [
   ['', '默认强度'], ['low', '低'], ['medium', '中'], ['high', '高'], ['xhigh', '很高'], ['max', '最高'],
@@ -3293,6 +3293,7 @@ async function loadSettings() {
     DEFAULTS.t3Available = !!r.t3Available;
     DEFAULTS.orcaSync = !!r.orcaSync;
     DEFAULTS.orcaAvailable = !!r.orcaAvailable;
+    DEFAULTS.syncMinutes = Number(r.syncMinutes) || 30;
     applyDefaultsToComposer();
   } catch {}
 }
@@ -3323,6 +3324,7 @@ function initSettings() {
     $('#set-orca-hint').textContent = DEFAULTS.orcaAvailable
       ? 'Orca 里删聊天时，把对应的 Claude 会话移进回收站'
       : '本机没找到 Orca 的数据库（~/.orca/agent-session-domain.db），无法开启';
+    $('#set-sync-min').value = String(DEFAULTS.syncMinutes || 30);
 
     const rawM = DEFAULTS.cliRaw.model;
     const shownM = DEFAULTS.cli.model;
@@ -3356,6 +3358,7 @@ function initSettings() {
           permissionMode: $('#set-mode').value,
           t3Sync: $('#set-t3-sync').checked,
           orcaSync: $('#set-orca-sync').checked,
+          syncMinutes: Math.min(1440, Math.max(1, Number($('#set-sync-min').value) || 30)),
         }),
       });
       dlg.close('saved');

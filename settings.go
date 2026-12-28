@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // 默认选项：优先用本程序保存的设置，没设置就跟随 Claude CLI 的配置。
@@ -34,13 +35,31 @@ type settingsResponse struct {
 	// 本机有没有可用的库；没有就把对应开关置灰
 	T3Available   bool `json:"t3Available"`
 	OrcaAvailable bool `json:"orcaAvailable"`
+	// 跟删检查间隔（分钟），默认 30
+	SyncMinutes int `json:"syncMinutes"`
 }
 
 // settingsData 是真正落盘的内容：聊天默认值 + 几个开关
 type settingsData struct {
 	chatDefaults
-	T3Sync   bool `json:"t3Sync,omitempty"`
-	OrcaSync bool `json:"orcaSync,omitempty"`
+	T3Sync      bool `json:"t3Sync,omitempty"`
+	OrcaSync    bool `json:"orcaSync,omitempty"`
+	SyncMinutes int  `json:"syncMinutes,omitempty"` // 跟删的检查间隔（分钟）
+}
+
+const (
+	defaultSyncMinutes = 30
+	minSyncMinutes     = 1
+	maxSyncMinutes     = 1440 // 一天
+)
+
+// syncInterval 是跟删实际用的间隔：没设或越界就回落到默认值。
+func (d settingsData) syncInterval() time.Duration {
+	m := d.SyncMinutes
+	if m < minSyncMinutes || m > maxSyncMinutes {
+		m = defaultSyncMinutes
+	}
+	return time.Duration(m) * time.Minute
 }
 
 type settingsStore struct {
@@ -147,14 +166,16 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 		Root:   os.Geteuid() == 0,
 		T3Sync: ov.T3Sync, T3Available: s.t3 != nil && s.t3.available(),
 		OrcaSync: ov.OrcaSync, OrcaAvailable: s.orca != nil && s.orca.available(),
+		SyncMinutes: int(ov.syncInterval() / time.Minute),
 	})
 }
 
 func (s *Server) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		chatDefaults
-		T3Sync   *bool `json:"t3Sync"`
-		OrcaSync *bool `json:"orcaSync"`
+		T3Sync      *bool `json:"t3Sync"`
+		OrcaSync    *bool `json:"orcaSync"`
+		SyncMinutes *int  `json:"syncMinutes"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 8<<10)).Decode(&req); err != nil {
 		writeErr(w, 400, "请求体解析失败")
@@ -169,12 +190,23 @@ func (s *Server) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cur := s.settings.load()
-	next := settingsData{chatDefaults: req.chatDefaults, T3Sync: cur.T3Sync, OrcaSync: cur.OrcaSync}
+	next := settingsData{chatDefaults: req.chatDefaults, T3Sync: cur.T3Sync, OrcaSync: cur.OrcaSync,
+		SyncMinutes: int(cur.syncInterval() / time.Minute)}
 	if req.T3Sync != nil {
 		next.T3Sync = *req.T3Sync
 	}
 	if req.OrcaSync != nil {
 		next.OrcaSync = *req.OrcaSync
+	}
+	if req.SyncMinutes != nil {
+		m := *req.SyncMinutes
+		if m < minSyncMinutes {
+			m = minSyncMinutes
+		}
+		if m > maxSyncMinutes {
+			m = maxSyncMinutes
+		}
+		next.SyncMinutes = m
 	}
 	if next.T3Sync && (s.t3 == nil || !s.t3.available()) {
 		writeErr(w, 400, "没找到 t3 code 的数据库（~/.t3/userdata/statev2.sqlite）或 sqlite3，无法开启")
@@ -188,19 +220,25 @@ func (s *Server) handleSaveSettings(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, "保存失败: "+err.Error())
 		return
 	}
+	// 间隔变了要重启轮询才生效；开关状态没变、间隔也没变就别动它（免得刷日志）
+	iv := next.syncInterval()
+	ivChanged := iv != s.appliedInterval
 	if s.t3 != nil {
-		if next.T3Sync {
-			s.t3.Enable()
-		} else {
+		if !next.T3Sync {
 			s.t3.Disable()
+		} else if !s.t3.Running() || ivChanged {
+			s.t3.Disable()
+			s.t3.Enable(iv)
 		}
 	}
 	if s.orca != nil {
-		if next.OrcaSync {
-			s.orca.Enable()
-		} else {
+		if !next.OrcaSync {
 			s.orca.Disable()
+		} else if !s.orca.Running() || ivChanged {
+			s.orca.Disable()
+			s.orca.Enable(iv)
 		}
 	}
+	s.appliedInterval = iv
 	writeJSON(w, 200, map[string]any{"ok": true})
 }

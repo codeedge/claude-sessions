@@ -108,7 +108,7 @@ func (w *orcaWatcher) save() {
 // Enable 打开跟删：先把积着的墓碑补一轮，之后每 30 分钟看一次。
 // 只有从没跑过（没有状态文件）才把现有墓碑全部标记为已处理，不回溯历史；
 // 之后关了再开、或者服务重启，都按已处理记录继续——关着期间删的会补上。
-func (w *orcaWatcher) Enable() {
+func (w *orcaWatcher) Enable(interval time.Duration) {
 	w.mu.Lock()
 	if w.running {
 		w.mu.Unlock()
@@ -125,21 +125,24 @@ func (w *orcaWatcher) Enable() {
 	fresh := !w.loaded
 	w.mu.Unlock()
 
+	if interval <= 0 {
+		interval = orcaPollInterval
+	}
 	if fresh {
 		if n := w.baseline(); n < 0 {
 			w.Disable()
 			return
 		} else {
-			log.Printf("orca 跟删: 已启用（数据库 %s），已有 %d 条删除记录不处理", w.db, n)
+			log.Printf("orca 跟删: 已启用（数据库 %s），已有 %d 条删除记录不处理；每 %s一轮", w.db, n, fmtInterval(interval))
 		}
 	} else {
-		log.Printf("orca 跟删: 已启用（数据库 %s），按已处理记录继续，关着期间的删除会补上", w.db)
+		log.Printf("orca 跟删: 已启用（数据库 %s），按已处理记录继续，关着期间的删除会补上；每 %s一轮", w.db, fmtInterval(interval))
 	}
 
 	go func() {
 		// 先立刻看一次，之后每 30 分钟一轮
 		w.tick()
-		t := time.NewTicker(orcaPollInterval)
+		t := time.NewTicker(interval)
 		defer t.Stop()
 		for {
 			select {
@@ -150,6 +153,13 @@ func (w *orcaWatcher) Enable() {
 			}
 		}
 	}()
+}
+
+// Running 表示轮询是不是开着
+func (w *orcaWatcher) Running() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.running
 }
 
 func (w *orcaWatcher) Disable() {

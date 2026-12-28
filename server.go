@@ -99,6 +99,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/sessions/{id}/image", s.handleImage)
 	s.mux.HandleFunc("GET /api/sessions/{id}/revision", s.handleRevision)
 	s.mux.HandleFunc("POST /api/rescan", s.handleRescan)
+	s.mux.HandleFunc("POST /api/sync-now", s.handleSyncNow)
 	s.mux.HandleFunc("GET /api/recent", s.handleRecent)
 	s.mux.HandleFunc("GET /api/recent/revision", s.handleRecentRevision)
 	s.mux.HandleFunc("GET /api/marks", s.handleMarks)
@@ -150,6 +151,28 @@ func (s *Server) handleRevision(w http.ResponseWriter, r *http.Request) {
 		"size":  fi.Size(),
 		"mtime": fi.ModTime().UnixNano(),
 	})
+}
+
+// handleSyncNow 立刻跑一轮 t3 / Orca 的跟删（只跑设置里开着的那些）。
+func (s *Server) handleSyncNow(w http.ResponseWriter, r *http.Request) {
+	var t3n, orcan int
+	ran := []string{}
+	if s.t3 != nil && s.t3.Running() {
+		t3n = s.t3.SyncNow()
+		ran = append(ran, "t3")
+	}
+	if s.orca != nil && s.orca.Running() {
+		orcan = s.orca.SyncNow()
+		ran = append(ran, "orca")
+	}
+	if len(ran) == 0 {
+		writeErr(w, 400, "设置里没开「同步 t3 code 的删除」和「同步 Orca 的删除」")
+		return
+	}
+	if t3n > 0 || orcan > 0 {
+		s.ix.MaybeRescan(0) // 删完让索引立刻反映
+	}
+	writeJSON(w, 200, map[string]any{"t3": t3n, "orca": orcan, "ran": ran})
 }
 
 // handleRecent 列出最近 1 小时运行过的会话（包括已经断开的）。

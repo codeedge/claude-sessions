@@ -41,6 +41,7 @@ type orcaWatcher struct {
 	marks *MarkStore
 
 	mu        sync.Mutex
+	scanMu    sync.Mutex // 同一时刻只跑一轮扫描（定时 + 立即同步可能撞上）
 	stop      chan struct{}
 	running   bool
 	loaded    bool
@@ -219,12 +220,26 @@ func (w *orcaWatcher) tombstones() ([]orcaTombstone, error) {
 	return out, nil
 }
 
+// SyncNow 立刻扫一轮（顶栏「立即同步」用），返回这次删掉几个会话
+func (w *orcaWatcher) SyncNow() int {
+	w.scanMu.Lock()
+	defer w.scanMu.Unlock()
+	return w.tickLocked()
+}
+
 func (w *orcaWatcher) tick() {
+	w.scanMu.Lock()
+	defer w.scanMu.Unlock()
+	w.tickLocked()
+}
+
+func (w *orcaWatcher) tickLocked() int {
 	rows, err := w.tombstones()
 	if err != nil {
 		// 库被锁 / Orca 正在升级之类，下一轮再试，不刷屏
-		return
+		return 0
 	}
+	n := 0
 	for _, r := range rows {
 		w.mu.Lock()
 		_, done := w.processed[r.ChatID]
@@ -232,11 +247,12 @@ func (w *orcaWatcher) tick() {
 		if done {
 			continue
 		}
-		w.handle(r)
+		n += w.handle(r)
 	}
+	return n
 }
 
-func (w *orcaWatcher) handle(t orcaTombstone) {
+func (w *orcaWatcher) handle(t orcaTombstone) int {
 	var rec struct {
 		ChatID        string   `json:"chatId"`
 		SessionIDs    []string `json:"sessionIds"`
@@ -246,25 +262,30 @@ func (w *orcaWatcher) handle(t orcaTombstone) {
 		} `json:"conversations"`
 	}
 	handled := true
+	deleted := 0
 	if err := json.Unmarshal([]byte(t.Value), &rec); err == nil {
 		for _, c := range rec.Conversations {
 			if !isClaudeProvider(c.Provider) || c.ProviderSessionID == "" {
 				continue
 			}
-			if !followDelete(w.ix, w.marks, c.ProviderSessionID, "orca", "orca 跟删", "聊天 "+t.ChatID) {
+			ok, del := followDelete(w.ix, w.marks, c.ProviderSessionID, "orca", "orca 跟删", "聊天 "+t.ChatID)
+			if del {
+				deleted++
+			}
+			if !ok {
 				handled = false // 还在跑，下一轮再处理
-				continue
 			}
 		}
 	}
 	if !handled {
-		return
+		return 0
 	}
 	w.mu.Lock()
 	w.processed[t.ChatID] = time.Now().Format(time.RFC3339)
 	w.loaded = true
 	w.mu.Unlock()
 	w.save()
+	return deleted
 }
 
 func isClaudeProvider(p string) bool {

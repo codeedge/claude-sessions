@@ -46,6 +46,7 @@ type t3Watcher struct {
 	marks   *MarkStore
 	seq     atomic.Int64
 	mu      sync.Mutex
+	scanMu  sync.Mutex // 同一时刻只跑一轮扫描（定时 + 立即同步可能撞上）
 	stop    chan struct{}
 	running bool
 }
@@ -195,7 +196,20 @@ func (w *t3Watcher) baseline() bool {
 	return true
 }
 
+// SyncNow 立刻扫一轮（顶栏「立即同步」用），返回这次删掉几个会话
+func (w *t3Watcher) SyncNow() int {
+	w.scanMu.Lock()
+	defer w.scanMu.Unlock()
+	return w.tickLocked()
+}
+
 func (w *t3Watcher) tick() {
+	w.scanMu.Lock()
+	defer w.scanMu.Unlock()
+	w.tickLocked()
+}
+
+func (w *t3Watcher) tickLocked() int {
 	var rows []struct {
 		Seq      int64  `json:"seq"`
 		ThreadID string `json:"thread_id"`
@@ -207,7 +221,7 @@ func (w *t3Watcher) tick() {
 		order by sequence limit 200;`, seq)
 	if err := sqliteQueryJSON(w.db, q, &rows); err != nil {
 		// 库被锁 / t3 正在升级之类，下一轮再试，不要刷屏
-		return
+		return 0
 	}
 	if len(rows) == 0 {
 		// t3 重装会把库换掉，序号从 1 重新开始；比游标小就重新基线
@@ -219,19 +233,21 @@ func (w *t3Watcher) tick() {
 			w.saveCursor(maxRows[0].Seq)
 			log.Printf("t3 跟删: 事件序号回退（数据库被重建？），重新基线到 %d", maxRows[0].Seq)
 		}
-		return
+		return 0
 	}
 
+	n := 0
 	for _, r := range rows {
-		w.handleThread(r.ThreadID)
+		n += w.handleThread(r.ThreadID)
 	}
 	w.saveCursor(rows[len(rows)-1].Seq)
+	return n
 }
 
 // handleThread 把一个被删线程对应的 Claude 会话收进回收站。
-func (w *t3Watcher) handleThread(threadID string) {
+func (w *t3Watcher) handleThread(threadID string) int {
 	if !safeSQLValue(threadID) {
-		return
+		return 0
 	}
 	var props []struct {
 		NativeID  string `json:"native_id"`
@@ -250,7 +266,7 @@ func (w *t3Watcher) handleThread(threadID string) {
 		  ));`, threadID, threadID)
 	if err := sqliteQueryJSON(w.db, q, &props); err != nil {
 		log.Printf("t3 跟删: 查线程 %s 的会话失败: %v", threadID, err)
-		return
+		return 0
 	}
 
 	// 同一个会话被多个 t3 线程绑定时，只要还有一个线程没删，就不动它
@@ -262,13 +278,16 @@ func (w *t3Watcher) handleThread(threadID string) {
 		}
 	}
 	if native == "" {
-		return // t3 里不是 claudeAgent 的线程，或者会话 id 没记下来
+		return 0 // t3 里不是 claudeAgent 的线程，或者会话 id 没记下来
 	}
 	for _, p := range props {
 		if p.NativeID == native && p.DeletedAt == "" {
 			log.Printf("t3 跟删: 会话 %s 还被线程 %s 使用，跳过", native, p.ThreadID)
-			return
+			return 0
 		}
 	}
-	followDelete(w.ix, w.marks, native, "t3", "t3 跟删", "线程 "+threadID)
+	if _, deleted := followDelete(w.ix, w.marks, native, "t3", "t3 跟删", "线程 "+threadID); deleted {
+		return 1
+	}
+	return 0
 }

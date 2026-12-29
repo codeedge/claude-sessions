@@ -2050,11 +2050,15 @@ function renderTurns() {
   const parts = [];
   let expect = 1;
   for (const t of sorted) {
-    if (t.index > expect) parts.push(gapHTML(expect, t.index - 1));
+    if (t.index > expect) {
+      // 首屏之前的缺口只能往「上」补；夹在中间的上下都能补
+      const dirs = expect === 1 ? 'up' : 'both';
+      parts.push(gapHTML(expect, t.index - 1, dirs));
+    }
     parts.push(turnHTML(t));
     expect = t.index + 1;
   }
-  if (S.totalTurns >= expect) parts.push(gapHTML(expect, S.totalTurns));
+  if (S.totalTurns >= expect) parts.push(gapHTML(expect, S.totalTurns, 'down'));
   box.innerHTML = parts.join('');
   $('#load-more').hidden = true; // 缺口由占位块负责，底部按钮不再使用
 
@@ -2081,14 +2085,21 @@ function renderTurns() {
 }
 
 // 未加载的轮次区间：占位 + 按需加载按钮
-function gapHTML(from, to) {
+function gapHTML(from, to, dirs = 'both') {
   const n = to - from + 1;
   const step = Math.min(S.pageSize || 50, n);
-  // 按钮补的是缺口「最下面」的那一批，也就是贴着已经加载出来的内容往上长，
-  // 不是从缺口顶端往下铺——那样点完还得再滚一大段才看得到刚才的位置。
+  // 两个方向都贴着「已经看到的内容」补：
+  //   ↑ 往上：取缺口最下面一批（挨着下面的内容），往历史里走
+  //   ↓ 往下：取缺口最上面一批（挨着上面的内容），往新内容走
+  const up = dirs !== 'down'
+    ? `<button class="btn ghost turn-gap-btn" type="button" data-gap-dir="up" title="补缺口最下面的 ${step} 轮">↑ 加载 ${step} 轮</button>`
+    : '';
+  const down = dirs !== 'up'
+    ? `<button class="btn ghost turn-gap-btn" type="button" data-gap-dir="down" title="补缺口最上面的 ${step} 轮">↓ 加载 ${step} 轮</button>`
+    : '';
   return `<div class="turn-gap" data-gap-from="${from}" data-gap-to="${to}">
     <span class="turn-gap-text">中间还有 ${n} 轮</span>
-    <button class="btn ghost turn-gap-btn" type="button" data-gap-load="${to - step + 1}">往上加载 ${step} 轮</button>
+    ${up}${down}
   </div>`;
 }
 
@@ -2314,21 +2325,25 @@ function onConvClick(e) {
 
 // 点击「加载 N 轮」把缺口补上一段
 async function onGapClick(e) {
-  const btn = e.target.closest('[data-gap-load]');
+  const btn = e.target.closest('[data-gap-dir]');
   if (!btn || btn.disabled) return;
   const gap = btn.closest('.turn-gap');
-  const from = Number(btn.dataset.gapLoad);
+  const from = Number(gap.dataset.gapFrom);
   const to = Number(gap.dataset.gapTo);
-  const count = Math.min(S.pageSize || 50, to - from + 1);
-  // 被点击的缺口后面那一块（通常是已有的尾巴）：渲染完要把它按回原位，
-  // 否则新内容插在上方，画面会整体往下串，看着就像「后面的都没了」
-  const anchorEl = gap.nextElementSibling;
+  const dir = btn.dataset.gapDir === 'down' ? 'down' : 'up';
+  const step = Math.min(S.pageSize || 50, to - from + 1);
+  const start = dir === 'down' ? from : to - step + 1;
+  const count = Math.min(step, to - start + 1);
+  // 渲染完要把「参照物」按回原位，否则画面会整体串走：
+  //   往上补 → 锚定缺口下方那块（正在看的内容不动，新内容长在上面）
+  //   往下补 → 锚定缺口上方那块（新内容长在下面）
+  const anchorEl = dir === 'down' ? gap.previousElementSibling : gap.nextElementSibling;
   const anchorTop = anchorEl ? anchorEl.getBoundingClientRect().top : 0;
   const anchorId = anchorEl && anchorEl.id ? anchorEl.id : '';
   btn.disabled = true;
   btn.textContent = '加载中…';
   try {
-    const qs = new URLSearchParams({ from: String(from - 1), count: String(count) });
+    const qs = new URLSearchParams({ from: String(start - 1), count: String(count) });
     if (S.agent) qs.set('agent', S.agent);
     const d = await api(`/api/sessions/${encodeURIComponent(S.detailId)}?` + qs.toString());
     for (const t of d.turns || []) {

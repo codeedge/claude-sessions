@@ -2084,9 +2084,11 @@ function renderTurns() {
 function gapHTML(from, to) {
   const n = to - from + 1;
   const step = Math.min(S.pageSize || 50, n);
+  // 按钮补的是缺口「最下面」的那一批，也就是贴着已经加载出来的内容往上长，
+  // 不是从缺口顶端往下铺——那样点完还得再滚一大段才看得到刚才的位置。
   return `<div class="turn-gap" data-gap-from="${from}" data-gap-to="${to}">
     <span class="turn-gap-text">中间还有 ${n} 轮</span>
-    <button class="btn ghost turn-gap-btn" type="button" data-gap-load="${from}">加载 ${step} 轮</button>
+    <button class="btn ghost turn-gap-btn" type="button" data-gap-load="${to - step + 1}">往上加载 ${step} 轮</button>
   </div>`;
 }
 
@@ -2318,6 +2320,11 @@ async function onGapClick(e) {
   const from = Number(btn.dataset.gapLoad);
   const to = Number(gap.dataset.gapTo);
   const count = Math.min(S.pageSize || 50, to - from + 1);
+  // 被点击的缺口后面那一块（通常是已有的尾巴）：渲染完要把它按回原位，
+  // 否则新内容插在上方，画面会整体往下串，看着就像「后面的都没了」
+  const anchorEl = gap.nextElementSibling;
+  const anchorTop = anchorEl ? anchorEl.getBoundingClientRect().top : 0;
+  const anchorId = anchorEl && anchorEl.id ? anchorEl.id : '';
   btn.disabled = true;
   btn.textContent = '加载中…';
   try {
@@ -2327,9 +2334,12 @@ async function onGapClick(e) {
     for (const t of d.turns || []) {
       if (!S.turns.some((x) => x.index === t.index)) S.turns.push(t);
     }
-    const keep = $('#main').scrollTop;
+    const main = $('#main');
+    main.style.overflowAnchor = 'none'; // 我们自己按 锚点 校正，别让浏览器再插一脚
     renderTurns();
-    $('#main').scrollTop = keep;
+    const after = anchorId ? document.getElementById(anchorId) : null;
+    if (after) main.scrollTop += after.getBoundingClientRect().top - anchorTop;
+    main.style.overflowAnchor = '';
   } catch (err) {
     toast('加载失败：' + err.message, true);
     btn.disabled = false;
@@ -2413,7 +2423,7 @@ function syncDetailToggle() {
 }
 
 function renderOutline() {
-  const items = S.turns.map((t) => `<button class="outline-item" data-jump="${t.index}" title="${esc(truncate(turnLabel(t), 120))}${t.ts ? "  ·  " + esc(turnTime(t.ts)) : ""}">
+  const items = [...S.turns].sort((a, b) => a.index - b.index).map((t) => `<button class="outline-item" data-jump="${t.index}" title="${esc(truncate(turnLabel(t), 120))}${t.ts ? "  ·  " + esc(turnTime(t.ts)) : ""}">
     <span class="n">${t.index}</span>
     <span class="p">${esc(truncate(turnLabel(t), 34))}</span>
   </button>`).join('');
